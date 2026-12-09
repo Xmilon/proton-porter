@@ -564,11 +564,66 @@ class OtherRunners(core.Sandbox):
         d.mkdir()
         core.tiny_pe(d / "setup.exe")
         (d / "fg-01.bin").write_bytes(b"x")
-        cmd, env = repack.install_command(repack.detect(d), self.tmp / "Games/G",
-                                          steam.Proton(runners.WINE, "W", Path("/usr/bin")))
+        r = repack.detect(d)
+        prefix = repack.installer_prefix(r.name)
+        cmd, env = repack.install_command(r, self.tmp / "Games/G",
+                                          steam.Proton(runners.WINE, "W", Path("/usr/bin")), prefix)
         self.assertEqual(cmd[0], "wine")
         self.assertTrue(cmd[2].startswith("/DIR=Z:"))
-        self.assertTrue(env["WINEPREFIX"].endswith("installer-prefix/wine"))
+        self.assertEqual(env["WINEPREFIX"], str(prefix))
+        self.assertTrue(str(prefix).endswith("installer-prefixes/g"))
+
+    def test_installer_detection(self):
+        from proton_porter import repack
+        d = self.tmp / "Downloads"
+        d.mkdir()
+        core.tiny_pe(d / "setup_my_game_1.2.exe")
+        core.tiny_pe(d / "Cool Game Installer.exe")
+        core.tiny_pe(d / "game.exe")
+        r = repack.detect(d / "setup_my_game_1.2.exe")
+        self.assertEqual((r.kind, r.name), ("Installer", "my game 1.2"))
+        self.assertEqual(repack.detect(d / "Cool Game Installer.exe").name, "Cool Game")
+        self.assertIsNone(repack.detect(d / "game.exe"))
+        # A folder with a lone setup.exe is an installed game, not something to install...
+        g = self.tmp / "Installed Game"
+        g.mkdir()
+        core.tiny_pe(g / "setup.exe")
+        self.assertIsNone(repack.detect(g))
+        # ...but picking that setup.exe itself means: run it.
+        self.assertEqual(repack.detect(g / "setup.exe").kind, "Installer")
+
+    def test_installed_game_keeps_its_installer_prefix(self):
+        from proton_porter import repack, steam
+        from proton_porter.analyze import analyze, overrides_string
+        from proton_porter.apply import Choices, apply
+        prefix = repack.installer_prefix("My Game")
+        (prefix / "pfx/drive_c/windows").mkdir(parents=True)
+        (prefix / "pfx/user.reg").write_text("installer keys")
+        root = self.exe.parents[2]  # Old/My Game
+        (root / repack.PREFIX_MARKER).write_text(f"proton {prefix}\n")
+        a = analyze(self.exe, [])
+        c = Choices(name="My Game", proton=steam.Proton("proton_experimental", "Exp", self.tmp),
+                    user=steam.users()[0])
+        res = apply(a, overrides_string(a.dlls), c)
+        compat = steam.prefix_dir(res.appid)
+        self.assertEqual((compat / "pfx/user.reg").read_text(), "installer keys")
+        self.assertFalse(prefix.exists())
+        self.assertFalse((root / repack.PREFIX_MARKER).exists())
+
+    def test_existing_prefix_is_never_replaced(self):
+        from proton_porter import repack
+        prefix = repack.installer_prefix("X")
+        (prefix / "pfx").mkdir(parents=True)
+        root = self.tmp / "Games/X"
+        root.mkdir(parents=True)
+        (root / repack.PREFIX_MARKER).write_text(f"proton {prefix}\n")
+        target = self.tmp / "compat/1"
+        target.mkdir(parents=True)
+        self.assertFalse(repack.adopt_prefix(root, target, wine=False))
+        self.assertFalse(repack.adopt_prefix(root, self.tmp / "compat/2", wine=True))  # runner changed
+        self.assertTrue(prefix.is_dir())
+        self.assertTrue(repack.adopt_prefix(root / "bin/x64", self.tmp / "compat/3", wine=False))  # exe below it
+        self.assertFalse(prefix.exists())
 
 
 class Helpers(core.Sandbox):

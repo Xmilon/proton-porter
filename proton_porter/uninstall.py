@@ -113,10 +113,14 @@ def trash(path: Path) -> None:
         raise RuntimeError(f"Couldn't move {path} to the Trash: {res.stderr.strip()}")
 
 
-def run_uninstaller(path: Path, proton: steam.Proton) -> None:
-    """Run it under Proton in the installer prefix (where repacks were installed)."""
-    from .repack import installer_prefix
-    env = dict(os.environ, STEAM_COMPAT_DATA_PATH=str(installer_prefix()),
+LEGACY_INSTALLER_PREFIX = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) \
+    / "proton-porter/installer-prefix"  # shared by every install before 1.3
+
+
+def run_uninstaller(path: Path, proton: steam.Proton, prefix: Path | None = None) -> None:
+    """Run it under Proton in the prefix the game was installed in: its own since 1.3, else the old shared one."""
+    compat = prefix if prefix and (prefix / "pfx").is_dir() else LEGACY_INSTALLER_PREFIX
+    env = dict(os.environ, STEAM_COMPAT_DATA_PATH=str(compat),
                STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam.steam_root()), SteamGameId="0", SteamAppId="0")
     env.pop("PROTON_LOG", None)
     subprocess.run([str(proton.path / "proton"), "waitforexitandrun", str(path)], env=env, cwd=path.parent,
@@ -129,7 +133,7 @@ def execute(plan: Plan, proton: steam.Proton | None, remove_prefix: bool,
     notes = []
     if plan.uninstaller and proton:
         progress(f"Running {plan.uninstaller.name}: click through it", None)
-        run_uninstaller(plan.uninstaller, proton)
+        run_uninstaller(plan.uninstaller, proton, plan.prefix)
         notes.append(f"Ran {plan.uninstaller.name}.")
     if plan.folder and not plan.blocked and plan.folder.exists():
         progress(f"Moving {plan.folder.name} to the Trash", None)

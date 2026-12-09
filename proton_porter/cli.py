@@ -266,13 +266,13 @@ def _extra(a) -> int:
             from . import repack
             r = repack.detect(a.folder)
             if r is None:
-                print("That doesn't look like a repack (no setup.exe with .bin files).", file=sys.stderr)
+                print("That doesn't look like a repack or an installer (setup.exe, or a folder with setup.exe and .bin files).", file=sys.stderr)
                 return 1
             tool = next((t for t in steam.protons() if t.internal == s.proton), None) or steam.default_proton(steam.protons())
             if tool is None:
                 print("No Proton found.", file=sys.stderr)
                 return 1
-            print(f"{r.kind} repack: {r.name}")
+            print(f"{r.kind}: {r.name}")
             folder = repack.install(r, a.to or Path(s.games_dir).expanduser(), tool, _progress,
                                     s.repack_check_md5 and not a.no_check)
             print(f"Installed in {folder}")

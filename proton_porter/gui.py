@@ -135,6 +135,8 @@ class Window(Adw.ApplicationWindow):
         self.tabs.add_titled_with_icon(self.library_stack, "library", "Library", "view-grid-symbolic")
         self.tabs.connect("notify::visible-child-name",
                           lambda s, _p: s.get_visible_child_name() == "library" and self.refresh_library())
+        if self.users and steam.library(self.users[0]):
+            self.tabs.set_visible_child_name("library")  # notify:: above fills it
 
         self.root.add_named(view, "main")
         self.root.add_named(self.working_page(), "working")
@@ -200,44 +202,55 @@ class Window(Adw.ApplicationWindow):
     # ------------------------------------------------------------- add tab
 
     def welcome_page(self) -> Gtk.Widget:
-        page = Adw.StatusPage(icon_name=APP_ID, title="Port a Windows game",
-                              description="Choose the game's .exe (or the .bat it starts from), or drop it here. "
+        page = Adw.StatusPage(icon_name=APP_ID, title="Add a Windows game",
+                              description="Pick what you have, or drop it anywhere in this window. "
                                           "Proton Porter works out the fixes and adds it to Steam.")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24, halign=Gtk.Align.CENTER)
-        btn = Gtk.Button(label="Choose .exe…", halign=Gtk.Align.CENTER)
-        btn.add_css_class("suggested-action")
-        btn.add_css_class("pill")
-        btn.connect("clicked", self.on_choose)
-        box.append(btn)
-        arc = Gtk.Button(label="Install from archive (.rar, .7z, .zip)…", halign=Gtk.Align.CENTER)
-        arc.add_css_class("pill")
-        arc.connect("clicked", self.on_choose_archive)
-        box.append(arc)
-        rpk = Gtk.Button(label="Install a repack (FitGirl, DODI)…", halign=Gtk.Align.CENTER)
-        rpk.add_css_class("pill")
-        rpk.connect("clicked", self.on_choose_repack)
-        box.append(rpk)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
+        choices = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        choices.add_css_class("boxed-list")
+        for icon, title, subtitle, cb in (
+            ("application-x-executable-symbolic", "A game ready to run", "Choose the game's .exe (or the .bat it starts from)",
+             self.on_choose),
+            ("package-x-generic-symbolic", "An archive", ".zip, .rar or .7z: extracted into your games folder",
+             self.on_choose_archive),
+            ("system-software-install-symbolic", "An installer", "A setup.exe, or a FitGirl / DODI repack",
+             self.on_choose_repack),
+        ):
+            r = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
+            r.add_prefix(Gtk.Image(icon_name=icon, pixel_size=24))
+            r.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+            r.connect("activated", lambda *_a, cb=cb: cb())
+            choices.append(r)
+        box.append(choices)
         box.append(maker_button())
-        page.set_child(box)
+        page.set_child(Adw.Clamp(maximum_size=520, child=box))
         return page
 
     def on_choose_repack(self, *_):
-        dialog = Gtk.FileDialog(title="Choose the repack's folder (the one with setup.exe)")
+        dialog = Gtk.FileDialog(title="Choose the installer (a repack's setup.exe, or a game's installer .exe)")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        f = Gtk.FileFilter(name="Installers (.exe)")
+        for pattern in ("*.exe", "*.EXE"):
+            f.add_pattern(pattern)
+        filters.append(f)
+        dialog.set_filters(filters)
         start = Path.home() / "Downloads"
         if start.is_dir():
             dialog.set_initial_folder(Gio.File.new_for_path(str(start)))
 
         def done(dlg, res):
             try:
-                folder = Path(dlg.select_folder_finish(res).get_path())
+                exe = Path(dlg.open_finish(res).get_path())
             except GLib.Error:
                 return
-            rp = repack.detect(folder)
+            rp = repack.detect(exe)
+            if rp is None and exe.suffix.lower() == ".exe":
+                rp = repack.Repack("Installer", exe.parent, exe)  # chosen as an installer: trust that
             if rp:
                 self.install_repack(rp)
             else:
-                self.error("Not a repack", f"{folder.name} has no setup.exe with .bin files next to it.")
-        dialog.select_folder(self, None, done)
+                self.error("Not an installer", f"{exe.name} isn't a Windows program.")
+        dialog.open(self, None, done)
 
     def on_choose_archive(self, *_):
         dialog = Gtk.FileDialog(title="Choose the game's archive")
@@ -279,11 +292,13 @@ class Window(Adw.ApplicationWindow):
                     self.error("No game found", f"The installer put files in {res}, but no game .exe was found.")
             self.run_task(f"Installing {rp.name}",
                           lambda progress: repack.install(rp, games, tool, progress, self.settings.repack_check_md5), done)
-        self.confirm(f"Install the {rp.kind} repack “{rp.name}”?",
+        what = f"“{rp.name}”" if rp.kind == "Installer" else f"the {rp.kind} repack “{rp.name}”"
+        self.confirm(f"Install {what}?",
                      ("Its files are checked against its MD5 list first. " if rp.md5_file else "")
                      + f"Then its installer opens: click through it. The install folder is preset to "
                      f"{games / rp.name}; keep it, so Proton Porter can find the game afterwards. "
-                     "Untick DirectX / Visual C++ extras: Proton has its own.", "Install", go)
+                     "Extras it offers (DirectX, Visual C++) are fine to keep: the game will use "
+                     "the same Windows folder the installer ran in.", "Install", go)
 
     def install_archive(self, path: Path) -> None:
         """Extract into <games folder>/<game>, verify, then open the Add form for it."""
@@ -702,7 +717,6 @@ class Window(Adw.ApplicationWindow):
             self.replace(self.library_stack, "list", Adw.StatusPage(title="No Steam account found"))
             return
         entries = steam.library(self.user)
-        page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(title="Non-Steam games",
                                      description="Everything added outside the Steam store, by Proton Porter or by hand.")
         refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Refresh", valign=Gtk.Align.CENTER)
@@ -718,11 +732,11 @@ class Window(Adw.ApplicationWindow):
                 row.add_prefix(Gtk.Image(file=str(icon), pixel_size=32))
             else:  # same indent for every row
                 row.add_prefix(Gtk.Image(icon_name="applications-games-symbolic", pixel_size=32))
-            play = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER,
-                              tooltip_text="Play", sensitive=e.exe.is_file())
-            play.add_css_class("flat")
+            play = Gtk.Button(label="Play", valign=Gtk.Align.CENTER, sensitive=e.exe.is_file())
+            play.add_css_class("suggested-action")
             play.connect("clicked", lambda _b, e=e: self.play_game(e))
             row.add_suffix(play)
+            row.add_suffix(self.game_menu(e))
             row.add_row(Adw.ActionRow(title="Program", subtitle=esc(e.exe), subtitle_selectable=True))
             choices = [t for t in self.runners if t.internal != runners.NATIVE or e.tool == runners.NATIVE
                        or runners.is_native(e.exe)]
@@ -748,36 +762,51 @@ class Window(Adw.ApplicationWindow):
             if e.launch_options:
                 row.add_row(Adw.ActionRow(title="Launch options", subtitle=esc(e.launch_options),
                                           subtitle_selectable=True))
-            actions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5,
-                                  column_spacing=6, row_spacing=6, margin_top=8, margin_bottom=8,
-                                  margin_start=12, margin_end=12)
-            prefix = steam.prefix_dir(e.appid)
-            for label, cb, css, ok in (
-                ("Play", lambda e=e: self.play_game(e), "suggested-action", e.exe.is_file()),
-                ("Latest log", lambda e=e: self.show_latest_log(e), None, True),
-                ("Game folder", lambda e=e: open_path(e.start_dir), None, e.start_dir.is_dir()),
-                ("Proton folder", lambda p=prefix: open_path(p / "pfx/drive_c"), None, (prefix / "pfx/drive_c").is_dir()),
-                ("Fix it…", lambda e=e: self.fix_game(e), "suggested-action", e.exe.is_file()),
-                ("Test & diagnose", lambda e=e: self.test_game(e), None, e.exe.is_file()),
-                ("Try other Protons", lambda e=e: self.retry_game(e), None, e.exe.is_file()),
-                ("Protontricks", lambda e=e: self.protontricks(e), None, tool_installed("protontricks")),
-                ("Reset Proton folder", lambda e=e: self.reset_prefix(e), None, prefix.is_dir()),
-                ("Remove from Steam", lambda e=e: self.remove_game(e), None, True),
-                ("Uninstall…", lambda e=e: self.uninstall_game(e), "destructive-action", True),
-            ):
-                b = Gtk.Button(label=label, sensitive=ok)
-                if css:
-                    b.add_css_class(css)
-                b.connect("clicked", lambda _b, cb=cb: cb())
-                actions.append(b)
-            holder = Adw.PreferencesRow(activatable=False)
-            holder.set_child(actions)
-            row.add_row(holder)
+            fix = Adw.ActionRow(title="Not working?", subtitle="Fix it finds the usual causes and offers the fix. "
+                                "More tools are in the ⋮ menu.")
+            fix_btn = Gtk.Button(label="Fix it…", valign=Gtk.Align.CENTER, sensitive=e.exe.is_file())
+            fix_btn.connect("clicked", lambda _b, e=e: self.fix_game(e))
+            fix.add_suffix(fix_btn)
+            row.add_row(fix)
             group.add(row)
         if not entries:
             group.add(Adw.ActionRow(title="No non-Steam games yet"))
-        page.add(group)
+        # Wider than a preferences page allows: the library is the main view on a big screen.
+        page = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=Adw.Clamp(
+            maximum_size=1000, margin_top=24, margin_bottom=24, margin_start=12, margin_end=12, child=group))
         self.replace(self.library_stack, "list", page)
+
+    def game_menu(self, e: steam.LibraryEntry) -> Gtk.MenuButton:
+        """Everything but Play, grouped: troubleshooting, folders, removing."""
+        prefix = steam.prefix_dir(e.appid)
+        runs = e.exe.is_file()
+        sections = (
+            (("fix", "Fix it…", lambda: self.fix_game(e), runs),
+             ("test", "Test & diagnose", lambda: self.test_game(e), runs),
+             ("retry", "Try other Protons", lambda: self.retry_game(e), runs),
+             ("log", "Latest log", lambda: self.show_latest_log(e), True),
+             ("tricks", "Protontricks", lambda: self.protontricks(e), tool_installed("protontricks"))),
+            (("folder", "Open game folder", lambda: open_path(e.start_dir), e.start_dir.is_dir()),
+             ("pfx", "Open Proton folder", lambda: open_path(prefix / "pfx/drive_c"), (prefix / "pfx/drive_c").is_dir())),
+            (("reset", "Reset Proton folder…", lambda: self.reset_prefix(e), prefix.is_dir()),
+             ("remove", "Remove from Steam", lambda: self.remove_game(e), True),
+             ("uninstall", "Uninstall…", lambda: self.uninstall_game(e), True)),
+        )
+        group, menu = Gio.SimpleActionGroup(), Gio.Menu()
+        for section in sections:
+            part = Gio.Menu()
+            for name, label, cb, ok in section:
+                action = Gio.SimpleAction.new(name, None)
+                action.set_enabled(ok)
+                action.connect("activate", lambda *_a, cb=cb: cb())
+                group.add_action(action)
+                part.append(label, f"game.{name}")
+            menu.append_section(None, part)
+        button = Gtk.MenuButton(icon_name="view-more-symbolic", menu_model=menu, valign=Gtk.Align.CENTER,
+                                tooltip_text="More")
+        button.add_css_class("flat")
+        button.insert_action_group("game", group)
+        return button
 
     def check_update(self, manual: bool) -> None:
         """Ask GitHub's main branch for a newer version; on yes, download and install it."""

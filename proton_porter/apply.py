@@ -285,6 +285,11 @@ def _add_one(job: Job, progress: Progress) -> Result:
         steam.clear_compat_tool(appid)
     else:
         steam.set_compat_tool(appid, c.proton.internal)
+    from . import repack
+    if c.proton.internal != runners.NATIVE and repack.adopt_prefix(
+            root, runners.wine_prefix(exe) if c.proton.internal == runners.WINE else steam.prefix_dir(appid),
+            c.proton.internal == runners.WINE):
+        notes.append("Uses the prefix it was installed in, with what its installer set up.")
     collection_ok = True
     if c.collection.strip():
         collection_ok = steam.add_to_collection(c.user, c.collection.strip(), appid)
