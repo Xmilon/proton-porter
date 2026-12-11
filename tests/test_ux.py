@@ -1,5 +1,6 @@
 import os
 import tempfile
+import importlib.util
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -63,6 +64,7 @@ class FirstRun(unittest.TestCase):
 
 
 class PlainErrors(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("gi"), "PyGObject not installed")
     def test_plain(self):
         import errno
         from proton_porter.ui.jobs import plain
