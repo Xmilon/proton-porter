@@ -72,10 +72,10 @@ class SettingsDialog(compat.PreferencesDialog):
         inst.add_suffix(ib)
         tg.add(inst)
         general.add(tg)
-        rg2 = Adw.PreferencesGroup(title="Repacks (FitGirl, DODI)",
+        rg2 = Adw.PreferencesGroup(title="Compressed installers",
                                    description="Their installer runs under Proton with the install folder set to the games folder.")
         self.repack_md5 = Adw.SwitchRow(title="Check files before installing",
-                                        subtitle="Compares the .bin files with the repack's MD5 list",
+                                        subtitle="Compares the .bin files with the installer's MD5 list",
                                         active=s.repack_check_md5)
         rg2.add(self.repack_md5)
         self.repack_wine = Adw.SwitchRow(title="Run installers with the system's Wine",
@@ -83,7 +83,7 @@ class SettingsDialog(compat.PreferencesDialog):
                                          else "Wine isn't installed", active=s.repack_use_wine,
                                          sensitive=bool(runners.wine_binary()))
         rg2.add(self.repack_wine)
-        rrow = Adw.ActionRow(title="Install a repack", subtitle="Choose the folder with setup.exe")
+        rrow = Adw.ActionRow(title="Install from a compressed installer", subtitle="Choose the folder with setup.exe")
         rbtn = Gtk.Button(label="Choose folder…", valign=Gtk.Align.CENTER)
         rbtn.connect("clicked", lambda *_: (self.close(), win.on_choose_repack()))
         rrow.add_suffix(rbtn)

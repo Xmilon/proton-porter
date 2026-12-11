@@ -116,14 +116,14 @@
   },
   {
     "id": "goldberg",
-    "name": "Goldberg Steam emulator",
+    "name": "Steam emulator (steam_settings folder)",
     "detect": [
       "steam_settings/*",
       "local_save.txt"
     ],
     "overrides": [],
     "notes": [
-      "Goldberg emulator found. Saves may live next to the game (local_save.txt) or under C:\\users\\steamuser\\AppData\\Roaming\\Goldberg SteamEmu Saves."
+      "Steam emulator found. Saves may live next to the game (local_save.txt) or under C:\\users\\steamuser\\AppData\\Roaming\\Goldberg SteamEmu Saves."
     ]
   }
 ]

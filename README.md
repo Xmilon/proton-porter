@@ -35,7 +35,7 @@ Also:
 
 - **Install from an archive** (`.zip`, `.rar`, `.7z`, `.tar.*`): extracts, checks every file against
   the archive's listing (size and CRC), then opens the Add form. Links inside archives are refused.
-- **Install a compressed repack**: checks the data files against the installer's MD5 list, runs the
+- **Install a compressed installer**: checks the data files against the installer's MD5 list, runs the
   installer under Proton or the system's Wine with the install folder preset, then opens the Add form.
 - **Scan folder**: lists every sub-folder that holds a game, picks the right `.exe`, and adds the
   ticked ones in one go.
@@ -172,7 +172,7 @@ rest (`mods`, `diagnose`, `retry`, `steam-log`, `install-proton`).
 ## Disclaimer
 
 Proton Porter is a tool for running Windows games **you are entitled to play** on Linux. It doesn't
-include, download or point to any game, crack or copyrighted file. It can recognise modified game
+include, download or point to any game or copyrighted file. It can recognise modified game
 files, because people use mods and fan patches. That doesn't mean using such files is allowed where
 you live.
 
@@ -181,7 +181,7 @@ The author doesn't support piracy and isn't responsible for how the software is 
 [MIT licence](LICENSE) says, it comes as is, without any warranty. That includes changes it makes to
 Steam's files: it backs them up first, but keep your own backups too.
 
-Not affiliated with Valve, Steam, GOG, or any game, repack or tool named here. Names are used only to
+Not affiliated with Valve, Steam, GOG, or any game, installer or tool named here. Names are used only to
 describe compatibility.
 
 ## Made by

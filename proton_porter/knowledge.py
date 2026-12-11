@@ -1,4 +1,4 @@
-"""Known cracks and mods, and what each needs under Proton (data/known_mods.json)."""
+"""Known mods, and what each needs under Proton (data/known_mods.json)."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def _matches(pattern: str, names: set[str], tree: _Tree) -> bool:
 
 
 def detect(exe_dir: Path, root: Path, entries: list[dict] | None = None) -> list[KnownMod]:
-    """Which known mods/cracks are in this game folder."""
+    """Which known mods are in this game folder."""
     entries = load() if entries is None else entries
     tree = _Tree([exe_dir] if exe_dir == root else [exe_dir, root])
     folders = [exe_dir] if exe_dir == root else [exe_dir, root]

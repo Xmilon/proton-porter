@@ -47,7 +47,7 @@ class Plan:
 
 
 def find_uninstaller(folder: Path) -> Path | None:
-    """unins000.exe (Inno Setup: FitGirl, DODI, GOG) or uninstall.exe, at most two levels down."""
+    """unins000.exe (Inno Setup installers) or uninstall.exe, at most two levels down."""
     for depth in ("*", "*/*", "*/*/*"):
         hits = sorted(p for p in folder.glob(depth) if p.is_file() and UNINSTALLER.match(p.name))
         if hits:

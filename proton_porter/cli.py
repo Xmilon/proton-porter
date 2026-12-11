@@ -91,7 +91,7 @@ def _main(argv: list[str] | None = None) -> int:
     sr_.add_argument("--add", action="store_true", help="add the ones with an installed emulator")
 
     sub.add_parser("protons", help="list Proton versions Steam can use")
-    sub.add_parser("mods", help="list the known cracks/mods and what each needs")
+    sub.add_parser("mods", help="list the known mods and what each needs")
 
     dg = sub.add_parser("diagnose", help="read a Proton log: crash module, missing DLL, likely fix")
     dg.add_argument("target", help="a log file, or a game (name or appid) to read its latest log")
@@ -123,7 +123,7 @@ def _main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("play", help="run a library game with a Proton log; the log is kept if it crashes")
     pl.add_argument("game", help="name or appid")
 
-    rp = sub.add_parser("install-repack", help="install a FitGirl/DODI repack folder (checks its MD5 list, runs its setup)")
+    rp = sub.add_parser("install-repack", help="install a compressed game installer folder (checks its MD5 list, runs its setup)")
     rp.add_argument("folder", type=Path)
     rp.add_argument("--to", type=Path, help="games folder (default: settings)")
     rp.add_argument("--no-check", action="store_true", help="skip the MD5 check")
@@ -359,13 +359,13 @@ def _extra(a) -> int:
             from . import repack
             r = repack.detect(a.folder)
             if r is None:
-                print("That doesn't look like a repack or an installer (setup.exe, or a folder with setup.exe and .bin files).", file=sys.stderr)
+                print("That doesn't look like an installer (setup.exe, or a folder with setup.exe and .bin files).", file=sys.stderr)
                 return 1
             tool = next((t for t in steam.protons() if t.internal == s.proton), None) or steam.default_proton(steam.protons())
             if tool is None:
                 print("No Proton found.", file=sys.stderr)
                 return 1
-            print(f"{r.kind}: {r.name}")
+            print(r.name)
             folder = repack.install(r, a.to or Path(s.games_dir).expanduser(), tool, _progress,
                                     s.repack_check_md5 and not a.no_check)
             print(f"Installed in {folder}")

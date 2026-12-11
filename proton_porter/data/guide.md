@@ -1,7 +1,7 @@
 # What usually works
-- **Repacks (FitGirl, DODI):** install them with “Install a repack”. Keep the folder the installer suggests. If an installer fails under Proton, turn on “Run installers with the system's Wine” in Settings.
-- **GOG-based releases:** they usually run best. With no Steam API, they have nothing to crack.
-- **Steam emulators:** Goldberg (a `steam_settings` folder) usually works.
+- **Compressed game installers:** install them with “Install from a compressed installer”. Keep the folder the installer suggests. If an installer fails under Proton, turn on “Run installers with the system's Wine” in Settings.
+- **GOG-based releases:** they usually run best, since they don't need Steam.
+- **Steam emulators:** a `steam_settings` folder usually works.
 - **Mod loaders:** BepInEx (`winhttp.dll`), MelonLoader (`version.dll`), ASI loaders and ReShade work once their DLL is set to native. Proton Porter does this when it finds them.
 - **Script extenders:** with SKSE, F4SE or NVSE, add the loader's `.exe` (for example `nvse_loader.exe`) instead of the game's.
 - **Emulator bundles:** Windows emulator packages run under Proton. A native Linux build of the same emulator is usually smoother.
@@ -9,7 +9,7 @@
 # Often broken
 - **Kernel anti-cheat online:** BattlEye and EasyAntiCheat only work if the developer turned on Proton support. Rainbow Six Siege online doesn't.
 - **Rainbow Six Siege Y9S2 with Heated Metal:** it only runs with the Proton-R6HM build.
-- **Denuvo-protected games:** results vary, and a crack that works on Windows can still fail under Wine.
+- **Denuvo-protected games:** results vary, and a modified DLL that works on Windows can still fail under Wine.
 - **Installers that need .NET Framework:** installing .NET 4 into a Proton prefix often fails with `0x80070643`. Proton's built-in Mono usually runs .NET games without it.
 
 # When a game won't start

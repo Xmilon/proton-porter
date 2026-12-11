@@ -161,7 +161,7 @@ def diagnose(s: Scan, appid: int | str = "<appid>") -> Diagnosis:
         who = f" right after loading {last_native}" if last_native else ""
         fix = "look at the popup's text in the game's window"
         if _known_mod(last_native):
-            fix = (f"{last_native} is a crack/loader DLL refusing to start; read its popup "
+            fix = (f"{last_native} is a loader DLL refusing to start; read its popup "
                    "(often: Steam not running, wrong app id, or files changed)")
         add("crash", f"An error box was shown{who}; the game is stuck behind it", last_native, fix)
         d.crashed = True
@@ -187,7 +187,7 @@ def diagnose(s: Scan, appid: int | str = "<appid>") -> Diagnosis:
         add("graphics", "Vulkan / graphics device problem: " + s["vulkan"],
             fix="check `vulkaninfo`, update the GPU driver, or try PROTON_USE_WINED3D=1")
     if s["eac"]:
-        add("anticheat", "Anti-cheat failed to start", fix="online play needs developer-enabled Proton support; offline/cracked builds may need the anti-cheat files removed")
+        add("anticheat", "Anti-cheat failed to start", fix="online play needs developer-enabled Proton support; offline builds with modified files may need the anti-cheat files removed")
     return d
 
 

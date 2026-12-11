@@ -1,4 +1,4 @@
-"""Repack installers (FitGirl, DODI and similar): a setup.exe plus .bin archives.
+"""Compressed game installers: a setup.exe plus .bin archives.
 
 These can't be unpacked directly (they use their own compressors), so the
 installer itself runs under Proton, with the install folder preset to the
@@ -192,14 +192,14 @@ def install(r: Repack, games_dir: Path, proton: steam.Proton, progress: Progress
     if check:
         problems = verify(r, progress)
         if problems:
-            raise RuntimeError("The repack's files don't match its MD5 list: " + "; ".join(problems[:5]))
+            raise RuntimeError("The installer files don't match their MD5 list: " + "; ".join(problems[:5]))
     from . import runners
     dest = Path(games_dir) / r.name
     dest.mkdir(parents=True, exist_ok=True)
     wine = proton.internal == runners.WINE
     prefix = installer_prefix(r.name)
     cmd, env = install_command(r, dest, proton, prefix)
-    progress(f"Running the {r.kind} installer: click through it. The folder is already set to {dest}", None)
+    progress(f"Running the installer: click through it. The folder is already set to {dest}", None)
     subprocess.run(cmd, env=env, cwd=r.folder, stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     if not any(dest.rglob("*.exe")):

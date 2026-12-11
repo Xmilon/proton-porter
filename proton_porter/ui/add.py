@@ -28,7 +28,7 @@ class AddTab:
              self.on_choose),
             ("package-x-generic-symbolic", "An archive", ".zip, .rar or .7z: extracted into your games folder",
              self.on_choose_archive),
-            ("system-software-install-symbolic", "An installer", "A setup.exe, or a FitGirl / DODI repack",
+            ("system-software-install-symbolic", "An installer", "A setup.exe, or a compressed game installer folder",
              self.on_choose_repack),
         ):
             r = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
@@ -42,7 +42,7 @@ class AddTab:
         return page
 
     def on_choose_repack(self, *_):
-        dialog = Gtk.FileDialog(title="Choose the installer (a repack's setup.exe, or a game's installer .exe)")
+        dialog = Gtk.FileDialog(title="Choose the installer (a compressed installer's setup.exe, or a game's installer .exe)")
         filters = Gio.ListStore.new(Gtk.FileFilter)
         f = Gtk.FileFilter(name="Installers (.exe)")
         for pattern in ("*.exe", "*.EXE"):
@@ -107,7 +107,7 @@ class AddTab:
                     self.error("No game found", f"The installer put files in {res}, but no game .exe was found.")
             self.run_task(f"Installing {rp.name}",
                           lambda progress: repack.install(rp, games, tool, progress, self.settings.repack_check_md5), done)
-        what = f"“{rp.name}”" if rp.kind == "Installer" else f"the {rp.kind} repack “{rp.name}”"
+        what = f"“{rp.name}”" if rp.kind == "Installer" else f"the compressed installer “{rp.name}”"
         self.confirm(f"Install {what}?",
                      ("Its files are checked against its MD5 list first. " if rp.md5_file else "")
                      + f"Then its installer opens: click through it. The install folder is preset to "
@@ -137,7 +137,7 @@ class AddTab:
     def on_choose(self, *_):
         dialog = Gtk.FileDialog(title="Choose the game's .exe, archive or game file")
         filters = Gio.ListStore.new(Gtk.FileFilter)
-        f = Gtk.FileFilter(name="Games (.exe, .bat, a repack's setup.exe, an archive, or an emulator game file)")
+        f = Gtk.FileFilter(name="Games (.exe, .bat, a compressed installer's setup.exe, an archive, or an emulator game file)")
         for pattern in ("*.exe", "*.EXE", "*.bat", "*.BAT", "*.cmd"):
             f.add_pattern(pattern)
         for suffix in archive.ARCHIVE_SUFFIXES:

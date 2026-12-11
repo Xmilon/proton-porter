@@ -50,8 +50,8 @@ class Settings:
     test_workspace: int = 7  # games for tests only start on this workspace
     test_seconds: int = 60
     check_updates: bool = True
-    repack_check_md5: bool = True  # check FitGirl/DODI .bin files against their MD5 list first
-    repack_use_wine: bool = False  # run repack installers with the system's Wine instead of Proton
+    repack_check_md5: bool = True  # check compressed-installer .bin files against their MD5 list first
+    repack_use_wine: bool = False  # run compressed installers with the system's Wine instead of Proton
     record_shaders: bool = False  # debug: Steam's shader recorder on Play; adds a recording file every run
 
     @classmethod
