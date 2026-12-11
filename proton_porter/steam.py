@@ -26,11 +26,25 @@ def steam_root() -> Path:
     if env:
         return Path(env).expanduser()
     for p in ("~/.local/share/Steam", "~/.steam/steam", "~/.steam/root",
-              "~/.var/app/com.valvesoftware.Steam/.local/share/Steam"):
+              "~/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+              "~/snap/steam/common/.local/share/Steam"):
         q = Path(p).expanduser()
         if (q / "config").is_dir():
             return q.resolve()
     raise FileNotFoundError("Steam isn't installed (no ~/.local/share/Steam)")
+
+
+def steam_command(*args: str) -> list[str]:
+    """Command that runs Steam with `args`; Flatpak and Snap installs have no plain `steam` on PATH."""
+    try:
+        root = steam_root()
+    except FileNotFoundError:
+        return ["steam", *args]
+    if Path("~/.var/app/com.valvesoftware.Steam").expanduser().resolve() in (root, *root.parents):
+        return ["flatpak", "run", "com.valvesoftware.Steam", *args]
+    if Path("~/snap/steam").expanduser().resolve() in (root, *root.parents):
+        return ["snap", "run", "steam", *args]
+    return ["steam", *args]
 
 
 def _vload(path):
@@ -202,7 +216,7 @@ def game_running() -> bool:
 def close_steam(timeout: float = 60) -> None:
     if not steam_running():
         return
-    subprocess.run(["steam", "-shutdown"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    subprocess.run(steam_command("-shutdown"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     end = time.time() + timeout
     while time.time() < end:
         if not steam_running():
@@ -213,7 +227,7 @@ def close_steam(timeout: float = 60) -> None:
 
 
 def open_steam() -> None:
-    subprocess.Popen(["steam", "-silent"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    subprocess.Popen(steam_command("-silent"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
@@ -236,6 +250,7 @@ class Shortcut:
     launch_options: str = ""
     icon: str = ""
     allow_overlay: bool = True
+    match_exe: bool = True  # False when many entries share one exe (emulators): match name and exe together
 
     @property
     def exe_field(self) -> str:
@@ -262,7 +277,8 @@ def write_shortcut(user: SteamUser, sc: Shortcut) -> tuple[int, bool]:
     existing = None
     for entry in entries.values():
         same_exe = entry.get("Exe", entry.get("exe")) == sc.exe_field
-        if same_exe or entry.get("AppName", entry.get("appname")) == sc.name:
+        same_name = entry.get("AppName", entry.get("appname")) == sc.name
+        if (same_exe or same_name) if sc.match_exe else (same_exe and same_name):
             existing = entry
             break
     fields = {
@@ -381,6 +397,11 @@ def collections(user: SteamUser) -> list[str]:
 
 def prefix_dir(appid: int) -> Path:
     return steam_root() / "steamapps/compatdata" / str(appid)
+
+
+def reset_prefix(appid: int) -> None:
+    """Delete a game's Proton folder; Proton makes a fresh one on the next start."""
+    shutil.rmtree(prefix_dir(appid), ignore_errors=True)
 
 
 def create_prefix(proton: Proton, appid: int, timeout: int = 300) -> Path:
@@ -503,7 +524,7 @@ def remove_from_collections(user: SteamUser, appid: int) -> None:
         return
     entries = _jload(store)
     versions = [int(v.get("version", 0)) for _, v in entries if str(v.get("version", "0")).isdigit()]
-    changed = []
+    changed: list[str] = []
     for key, value in entries:
         if not key.startswith("user-collections."):
             continue

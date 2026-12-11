@@ -7,7 +7,7 @@ import re
 import shlex
 import shutil
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -212,7 +212,7 @@ def game_icon_file(exe: Path, root: Path) -> Path | None:
 
 def extract_icon(exe: Path, appid: int, ico_file: Path | None = None) -> str:
     """PNG (else .ico) of the game's icon, saved under the data folder. ico_file wins over the .exe's."""
-    ico = b""
+    ico: bytes | None = b""
     if ico_file is not None:
         try:
             ico = ico_file.read_bytes()
@@ -274,7 +274,8 @@ def _add_one(job: Job, progress: Progress) -> Result:
     # Linux programs (and our Wine script) take "VARS %command% args" fine; only Proton shortcuts can't.
     options = f"{prefix} %command% {args}".strip() if pseudo and prefix and args else launch_options(prefix, args)
 
-    shortcut = steam.Shortcut(c.name.strip(), target, target.parent, options, allow_overlay=c.overlay)
+    shortcut = steam.Shortcut(c.name.strip(), target, a.rom.parent if a.rom else target.parent, options,
+                              allow_overlay=c.overlay, match_exe=a.rom is None)
     appid = steam.shortcut_appid(shortcut.exe_field, shortcut.name)
     progress(f"{c.name}: icon", None)
     shortcut.icon = extract_icon(exe, appid, game_icon_file(exe, root) if a.emulator else None)
@@ -337,10 +338,19 @@ def apply_many(jobs: list[Job], progress: Progress = lambda *_: None, keep_backu
     saved = steam.backup(user, time.strftime("%Y%m%d-%H%M%S"))
     steam.prune_backups(keep_backups)
     results: list[Result | Exception] = []
+    moves: list[tuple[Path, Path]] = []  # (old root, new root) of folders moved earlier in this batch
     try:
         for job in jobs:
             try:
+                a = job.analysis
+                for old, new in moves:  # a later job inside a moved folder (the emulator entry) follows it
+                    if a.exe.is_relative_to(old):
+                        a = replace(a, exe=new / a.exe.relative_to(old),
+                                    root=new / a.root.relative_to(old) if a.root.is_relative_to(old) else a.root)
+                        job = replace(job, analysis=a)
                 r = _add_one(job, progress)
+                if r.moved_to:
+                    moves.append((a.root, r.moved_to))
                 r.backup = saved
                 results.append(r)
             except Exception as error:  # noqa: BLE001 - report per game

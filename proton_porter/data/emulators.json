@@ -1,0 +1,583 @@
+{
+  "emulators": [
+    {
+      "id": "lichii",
+      "name": "Lichii (Eden-based Switch 2 fork)",
+      "system": "Switch 2",
+      "collection": "Switch",
+      "windows_exes": [
+        "lichii"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Windows-only or no Flathub package known; check the project's releases for a Linux build.",
+      "shader_dirs": []
+    },
+    {
+      "id": "fritchii",
+      "name": "Fritchii (Eden-based Switch 2 fork)",
+      "system": "Switch 2",
+      "collection": "Switch",
+      "windows_exes": [
+        "fritchii"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Windows-only or no Flathub package known; check the project's releases for a Linux build.",
+      "shader_dirs": []
+    },
+    {
+      "id": "eden",
+      "name": "Eden (Switch)",
+      "system": "Switch",
+      "collection": "Switch",
+      "windows_exes": [
+        "eden"
+      ],
+      "flatpak": "dev.eden_emu.eden",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "yuzu",
+      "name": "yuzu (Switch)",
+      "system": "Switch",
+      "collection": "Switch",
+      "windows_exes": [
+        "yuzu"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Discontinued; no Flathub package.",
+      "shader_dirs": []
+    },
+    {
+      "id": "suyu",
+      "name": "suyu (Switch)",
+      "system": "Switch",
+      "collection": "Switch",
+      "windows_exes": [
+        "suyu"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Discontinued; no Flathub package.",
+      "shader_dirs": []
+    },
+    {
+      "id": "sudachi",
+      "name": "Sudachi (Switch)",
+      "system": "Switch",
+      "collection": "Switch",
+      "windows_exes": [
+        "sudachi"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Discontinued; no Flathub package.",
+      "shader_dirs": []
+    },
+    {
+      "id": "citron",
+      "name": "Citron (Switch)",
+      "system": "Switch",
+      "collection": "Switch",
+      "windows_exes": [
+        "citron"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "No Flathub package found.",
+      "shader_dirs": []
+    },
+    {
+      "id": "ryujinx",
+      "name": "Ryujinx (Switch)",
+      "system": "Switch",
+      "collection": "Switch",
+      "windows_exes": [
+        "ryujinx"
+      ],
+      "flatpak": "io.github.ryubing.Ryujinx",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nsp",
+        ".xci",
+        ".nca",
+        ".nup",
+        ".nro"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Flathub package is the community Ryubing fork.",
+      "shader_dirs": []
+    },
+    {
+      "id": "cemu",
+      "name": "Cemu (Wii U)",
+      "system": "Wii U",
+      "collection": "Wii U",
+      "windows_exes": [
+        "cemu"
+      ],
+      "flatpak": "info.cemu.Cemu",
+      "linux_bins": [],
+      "appimage": "cemu",
+      "rom_suffixes": [
+        ".wua",
+        ".rpx",
+        ".wud"
+      ],
+      "args": [
+        "-g",
+        "{rom}"
+      ],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "rpcs3",
+      "name": "RPCS3 (PS3)",
+      "system": "PS3",
+      "collection": "PS3",
+      "windows_exes": [
+        "rpcs3"
+      ],
+      "flatpak": "net.rpcs3.RPCS3",
+      "linux_bins": [
+        "rpcs3"
+      ],
+      "appimage": "rpcs3",
+      "rom_suffixes": [
+        ".pkg",
+        ".iso"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "dolphin",
+      "name": "Dolphin (GameCube/Wii)",
+      "system": "GameCube / Wii",
+      "collection": "GameCube / Wii",
+      "windows_exes": [
+        "dolphin"
+      ],
+      "flatpak": "org.DolphinEmu.dolphin-emu",
+      "linux_bins": [
+        "dolphin-emu"
+      ],
+      "appimage": "",
+      "rom_suffixes": [
+        ".iso",
+        ".wbfs",
+        ".rvz",
+        ".gcm",
+        ".gcz",
+        ".ciso",
+        ".wad"
+      ],
+      "args": [
+        "-b",
+        "-e",
+        "{rom}"
+      ],
+      "user_data": {
+        "windows_portable": "User",
+        "linux": "~/.local/share/dolphin-emu",
+        "linux_config": "~/.config/dolphin-emu",
+        "linux_legacy": "~/.dolphin-emu",
+        "config_subdir": "Config",
+        "flatpak_dir": "dolphin-emu"
+      },
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "pcsx2",
+      "name": "PCSX2 (PS2)",
+      "system": "PS2",
+      "collection": "PS2",
+      "windows_exes": [
+        "pcsx2-qt",
+        "pcsx2"
+      ],
+      "flatpak": "net.pcsx2.PCSX2",
+      "linux_bins": [
+        "pcsx2-qt"
+      ],
+      "appimage": "pcsx2",
+      "rom_suffixes": [
+        ".iso",
+        ".chd",
+        ".cso"
+      ],
+      "args": [
+        "-batch",
+        "--",
+        "{rom}"
+      ],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "duckstation",
+      "name": "DuckStation (PS1)",
+      "system": "PS1",
+      "collection": "PS1",
+      "windows_exes": [
+        "duckstation-qt-x64-releaseltcg",
+        "duckstation"
+      ],
+      "flatpak": "org.duckstation.DuckStation",
+      "linux_bins": [],
+      "appimage": "duckstation",
+      "rom_suffixes": [
+        ".cue",
+        ".chd",
+        ".pbp",
+        ".iso"
+      ],
+      "args": [
+        "-batch",
+        "--",
+        "{rom}"
+      ],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "ppsspp",
+      "name": "PPSSPP (PSP)",
+      "system": "PSP",
+      "collection": "PSP",
+      "windows_exes": [
+        "ppssppwindows64",
+        "ppsspp"
+      ],
+      "flatpak": "org.ppsspp.PPSSPP",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".iso",
+        ".cso",
+        ".pbp"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "xenia",
+      "name": "Xenia (Xbox 360)",
+      "system": "Xbox 360",
+      "collection": "Xbox 360",
+      "windows_exes": [
+        "xenia"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".iso",
+        ".xex"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Windows-only; no native build.",
+      "shader_dirs": []
+    },
+    {
+      "id": "xenia_canary",
+      "name": "Xenia Canary (Xbox 360)",
+      "system": "Xbox 360",
+      "collection": "Xbox 360",
+      "windows_exes": [
+        "xenia_canary"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".iso",
+        ".xex"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Windows-only; no native build.",
+      "shader_dirs": []
+    },
+    {
+      "id": "retroarch",
+      "name": "RetroArch",
+      "system": "Multi-system",
+      "collection": "RetroArch",
+      "windows_exes": [
+        "retroarch"
+      ],
+      "flatpak": "org.libretro.RetroArch",
+      "linux_bins": [
+        "retroarch"
+      ],
+      "appimage": "",
+      "rom_suffixes": [],
+      "args": [],
+      "user_data": {},
+      "notes": "Detection only: needs a core per system, so no launch args. Detection only: needs a core per system, so it is never offered for a game file.",
+      "shader_dirs": []
+    },
+    {
+      "id": "ares",
+      "name": "ares",
+      "system": "Multi-system",
+      "collection": "ares",
+      "windows_exes": [
+        "ares"
+      ],
+      "flatpak": "dev.ares.ares",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "mgba",
+      "name": "mGBA (GBA)",
+      "system": "GBA",
+      "collection": "GBA",
+      "windows_exes": [
+        "mgba"
+      ],
+      "flatpak": "io.mgba.mGBA",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".gba"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "melonds",
+      "name": "melonDS (DS)",
+      "system": "DS",
+      "collection": "DS",
+      "windows_exes": [
+        "melonds"
+      ],
+      "flatpak": "net.kuribo64.melonDS",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".nds"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "azahar",
+      "name": "Azahar (3DS)",
+      "system": "3DS",
+      "collection": "3DS",
+      "windows_exes": [
+        "azahar"
+      ],
+      "flatpak": "org.azahar_emu.Azahar",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".3ds",
+        ".cia",
+        ".cci"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "citra",
+      "name": "Citra (3DS)",
+      "system": "3DS",
+      "collection": "3DS",
+      "windows_exes": [
+        "citra",
+        "citra-qt"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".3ds",
+        ".cia",
+        ".cci"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "Discontinued; no Flathub package.",
+      "shader_dirs": []
+    },
+    {
+      "id": "lime3ds",
+      "name": "Lime3DS (3DS)",
+      "system": "3DS",
+      "collection": "3DS",
+      "windows_exes": [
+        "lime3ds"
+      ],
+      "flatpak": "io.github.lime3ds.Lime3DS",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".3ds",
+        ".cia",
+        ".cci"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "shadps4",
+      "name": "shadPS4 (PS4)",
+      "system": "PS4",
+      "collection": "PS4",
+      "windows_exes": [
+        "shadps4"
+      ],
+      "flatpak": "net.shadps4.shadPS4",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".pkg"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "",
+      "shader_dirs": []
+    },
+    {
+      "id": "vita3k",
+      "name": "Vita3K (PS Vita)",
+      "system": "PS Vita",
+      "collection": "PS Vita",
+      "windows_exes": [
+        "vita3k"
+      ],
+      "flatpak": "",
+      "linux_bins": [],
+      "appimage": "",
+      "rom_suffixes": [
+        ".vpk"
+      ],
+      "args": [],
+      "user_data": {},
+      "notes": "No Flathub package found.",
+      "shader_dirs": []
+    }
+  ],
+  "controller": {
+      "default": "In Steam, open the game's Controller settings and choose a gamepad layout; then check the button mapping in the emulator's own input settings.",
+      "Switch": "In Steam, choose a Switch Pro or Xbox layout template; the emulator maps A/B by position, so check the labels in its input settings.",
+      "Switch 2": "In Steam, choose a Switch Pro or Xbox layout template; the emulator maps A/B by position, so check the labels in its input settings.",
+      "Wii U": "In Steam, choose a gamepad layout; in the emulator's input settings assign it as a Pro Controller or Wii U GamePad.",
+      "GameCube / Wii": "In Steam, choose a gamepad layout; in the emulator's controller settings map it to a GameCube controller, or to an emulated Wii Remote or Classic Controller for Wii games.",
+      "PS1": "In Steam, choose a gamepad layout; the emulator presents it as a PlayStation pad, so check the mapping in its controller settings.",
+      "PS2": "In Steam, choose a gamepad layout; the emulator presents it as a PlayStation pad, so check the mapping in its controller settings.",
+      "PS3": "In Steam, choose a gamepad layout; the emulator presents it as a PlayStation pad, so check the mapping in its controller settings.",
+      "PS4": "In Steam, choose a gamepad layout; the emulator presents it as a PlayStation pad, so check the mapping in its controller settings.",
+      "PSP": "In Steam, choose a gamepad layout; check the button mapping in the emulator's control settings.",
+      "PS Vita": "In Steam, choose a gamepad layout; check the button mapping in the emulator's controls settings.",
+      "Xbox 360": "In Steam, choose an Xbox layout; the emulator reads it as an Xbox 360 controller.",
+      "GBA": "In Steam, choose a gamepad layout; check the button mapping in the emulator's input settings.",
+      "DS": "In Steam, choose a gamepad layout; the touch screen can be driven by the mouse, so check the mapping in the emulator's input settings.",
+      "3DS": "In Steam, choose a gamepad layout; the touch screen can be driven by the mouse, so check the mapping in the emulator's input settings."
+  },
+  "roms_only": []
+}

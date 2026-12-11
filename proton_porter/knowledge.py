@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import emulators
 
 _CACHE: list[dict] | None = None
 
@@ -32,24 +36,40 @@ def load(path: Path | None = None) -> list[dict]:
     return _CACHE
 
 
-def _matches(pattern: str, names: set[str], folders: list[Path]) -> bool:
+class _Tree:
+    """Lower-case relative paths below the folders, listed once (files and folders, not following links)."""
+
+    def __init__(self, folders: list[Path]):
+        self.folders = folders
+        self._rels: list[str] | None = None
+
+    @property
+    def rels(self) -> list[str]:
+        if self._rels is None:
+            self._rels = []
+            for folder in self.folders:
+                top = str(folder)
+                for dirpath, dirs, files in os.walk(top):
+                    prefix = dirpath[len(top):].lstrip(os.sep).replace(os.sep, "/")
+                    prefix = prefix + "/" if prefix else ""
+                    self._rels.extend((prefix + n).lower() for n in dirs + files)
+        return self._rels
+
+
+def _matches(pattern: str, names: set[str], tree: _Tree) -> bool:
     pattern = pattern.lower()
     if "/" not in pattern and not any(c in pattern for c in "*?["):
         return pattern in names
-    for folder in folders:
-        try:
-            for p in folder.rglob("*") if "/" in pattern else folder.iterdir():
-                rel = (p.relative_to(folder)).as_posix().lower()
-                if fnmatch.fnmatch(rel, pattern):
-                    return True
-        except OSError:
-            continue
-    return False
+    if "/" not in pattern:
+        return any(fnmatch.fnmatch(n, pattern) for n in names)
+    match = re.compile(fnmatch.translate(pattern)).match
+    return any(map(match, tree.rels))
 
 
 def detect(exe_dir: Path, root: Path, entries: list[dict] | None = None) -> list[KnownMod]:
     """Which known mods/cracks are in this game folder."""
     entries = load() if entries is None else entries
+    tree = _Tree([exe_dir] if exe_dir == root else [exe_dir, root])
     folders = [exe_dir] if exe_dir == root else [exe_dir, root]
     names: set[str] = set()
     for f in folders:
@@ -60,9 +80,9 @@ def detect(exe_dir: Path, root: Path, entries: list[dict] | None = None) -> list
     dlls_here = {n[:-4] for n in names if n.endswith(".dll")}
     found = []
     for e in entries:
-        hit = any(_matches(p, names, folders) for p in e.get("detect", []))
+        hit = any(_matches(p, names, tree) for p in e.get("detect", []))
         for group in e.get("require", []):
-            hit = hit and any(_matches(alt, names, folders) for alt in group.split("|"))
+            hit = hit and any(_matches(alt, names, tree) for alt in group.split("|"))
         if not hit:
             continue
         found.append(KnownMod(
@@ -72,20 +92,11 @@ def detect(exe_dir: Path, root: Path, entries: list[dict] | None = None) -> list
     return found
 
 
-# Emulators by .exe name (lower case, no .exe). Windows builds; most also have native Linux builds.
-EMULATORS = {
-    "lichii": "Lichii (Eden-based Switch 2 fork)", "fritchii": "Fritchii (Eden-based Switch 2 fork)",
-    "eden": "Eden (Switch)", "yuzu": "yuzu (Switch)", "suyu": "suyu (Switch)", "sudachi": "Sudachi (Switch)",
-    "citron": "Citron (Switch)", "ryujinx": "Ryujinx (Switch)", "cemu": "Cemu (Wii U)",
-    "rpcs3": "RPCS3 (PS3)", "dolphin": "Dolphin (GameCube/Wii)", "pcsx2-qt": "PCSX2 (PS2)", "pcsx2": "PCSX2 (PS2)",
-    "duckstation-qt-x64-releaseltcg": "DuckStation (PS1)", "duckstation": "DuckStation (PS1)",
-    "ppssppwindows64": "PPSSPP (PSP)", "ppsspp": "PPSSPP (PSP)", "xenia": "Xenia (Xbox 360)",
-    "xenia_canary": "Xenia Canary (Xbox 360)", "retroarch": "RetroArch", "ares": "ares", "mgba": "mGBA (GBA)",
-    "melonds": "melonDS (DS)", "azahar": "Azahar (3DS)", "citra": "Citra (3DS)", "citra-qt": "Citra (3DS)",
-    "lime3ds": "Lime3DS (3DS)", "shadps4": "shadPS4 (PS4)", "vita3k": "Vita3K (PS Vita)",
-}
-ROM_SUFFIXES = (".nsp", ".xci", ".nca", ".nup", ".nro", ".iso", ".wbfs", ".rvz", ".gcm", ".chd", ".cue",
-                ".pkg", ".3ds", ".cia", ".cci", ".wua", ".rpx", ".wud", ".xex", ".gba", ".nds", ".cso", ".pbp")
+# Emulators by .exe name (lower case, no .exe) and their game-file suffixes, from data/emulators.json.
+EMULATORS = {stem: e["name"] for e in emulators.load() for stem in e["windows_exes"]}
+_ENTRY_ID = {stem: e["id"] for e in emulators.load() for stem in e["windows_exes"]}
+ROM_SUFFIXES = tuple(sorted({s for e in emulators.load() for s in e["rom_suffixes"]}
+                            | set(emulators.roms_only())))
 
 
 @dataclass
@@ -93,6 +104,7 @@ class Emulator:
     name: str  # what it emulates, for messages
     ui_exe: Path  # the emulator's own window
     roms: list[Path] = field(default_factory=list)  # game files found next to it
+    entry_id: str = ""  # id in data/emulators.json
 
 
 def detect_emulator(exe: Path, root: Path) -> Emulator | None:
@@ -117,4 +129,4 @@ def detect_emulator(exe: Path, root: Path) -> Emulator | None:
                     break
     except OSError:
         pass
-    return Emulator(EMULATORS[ui.stem.lower()], ui, sorted(roms))
+    return Emulator(EMULATORS[ui.stem.lower()], ui, sorted(roms), _ENTRY_ID[ui.stem.lower()])

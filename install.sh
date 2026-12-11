@@ -81,6 +81,15 @@ fi
 rm -rf "$app"
 mkdir -p "$app" "$(dirname "$bin")" "$share/applications" "$share/icons/hicolor/scalable/apps"
 cp -r "$here/proton_porter" "$app/"
+# Optional: the Rust log scanner (about 20x faster on big Proton logs). Skipped without cargo.
+if command -v cargo >/dev/null && [ -f "$here/native/Cargo.toml" ]; then
+  echo "Building the fast log scanner (Rust)..."
+  if (cd "$here/native" && cargo build --release --quiet); then
+    cp "$here/native/target/release/lib_logscan.so" "$app/proton_porter/_logscan.abi3.so"
+  else
+    echo "Couldn't build it; the Python scanner is used instead."
+  fi
+fi
 
 # vdf isn't packaged everywhere: fall back to a private copy from PyPI, next to the app.
 if ! python3 -c 'import vdf' 2>/dev/null; then

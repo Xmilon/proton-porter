@@ -1,0 +1,18 @@
+[package]
+name = "proton_porter_logscan"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Fast Proton log scanner for Proton Porter (optional; proton_porter.diagnose.scan_text is the reference)"
+
+[lib]
+name = "_logscan"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py310"] }
+regex = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1

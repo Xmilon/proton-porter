@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff and mypy
+        run: pip install ruff mypy
+      - name: Ruff
+        run: ruff check proton_porter tests
+      - name: Mypy
+        run: mypy proton_porter
+
+  test:
+    name: tests (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm python python-vdf 7zip
+          - distro: ubuntu
+            image: ubuntu:24.04
+            install: apt-get update && apt-get install -y python3 python3-vdf p7zip-full
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install packages
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: python3 -m compileall -q proton_porter tests
+      - name: Unit tests
+        run: python3 -m unittest discover tests
+
+  native:
+    name: Rust log scanner (parity with Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install vdf
+      - name: Build
+        run: cd native && cargo build --release && cp target/release/lib_logscan.so ../proton_porter/_logscan.abi3.so
+      - name: Unit tests with the scanner
+        run: python3 -m unittest discover tests
+
+  pip:
+    name: pip install smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - run: proton-porter --help
+
+  build:
+    name: release files
+    needs: [lint, test]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tarball and .pyz
+        run: scripts/build-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proton-porter-${{ github.ref_name }}
+          path: dist/*

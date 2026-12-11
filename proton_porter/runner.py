@@ -7,6 +7,7 @@ Games are only ever started on a workspace the caller names (`hypruse launch
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import steam
+from . import config, steam
 from .diagnose import Diagnosis, find_log, parse_file, parse_game_logs
 
 Progress = Callable[[str, float | None], None]
@@ -75,11 +76,32 @@ def parse_launch_options(options: str) -> tuple[dict[str, str], list[str], list[
     return env, wrappers, after
 
 
+def record_env(appid: int) -> dict[str, str]:
+    """Turn on Steam's shader recorder (its Vulkan layer, installed with Steam), as Steam does for its own launches,
+    so the next Play after a driver update can compile them first (precompile)."""
+    dump = steam.steam_root() / "steamapps/shadercache" / str(appid) / "fozpipelinesv6"
+    dump.mkdir(parents=True, exist_ok=True)
+    return {"ENABLE_VK_LAYER_VALVE_steam_fossilize_1": "1",
+            "STEAM_FOSSILIZE_DUMP_PATH": str(dump / "steamapprun_pipeline_cache")}
+
+
+def shader_env(appid: int) -> dict[str, str]:
+    """Each game's own driver shader caches, where Steam keeps them (steamapps/shadercache/<appid>), big and never
+    pruned: shared caches are capped (NVIDIA's at about 1 GB) and evict a big game's shaders, so it compiles them
+    again on every start and stutters. Steam launches use the same folders, so both warm one cache."""
+    base = steam.steam_root() / "steamapps/shadercache" / str(appid)
+    (base / "nvidiav1").mkdir(parents=True, exist_ok=True)
+    return {"__GL_SHADER_DISK_CACHE": "1", "__GL_SHADER_DISK_CACHE_PATH": str(base / "nvidiav1"),
+            "__GL_SHADER_DISK_CACHE_SIZE": str(10 * 1024 ** 3), "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP": "1",
+            "MESA_SHADER_CACHE_DIR": str(base), "MESA_SHADER_CACHE_MAX_SIZE": "10G"}
+
+
 def build_command(spec: RunSpec, log_dir: Path, token: str) -> tuple[list[str], dict[str, str]]:
     """The command and the extra environment (a dict, so it can go through `env`)."""
     opt_env, wrappers, args = parse_launch_options(spec.launch_options)
     prefix = spec.prefix or steam.prefix_dir(spec.appid)
-    env = dict(opt_env)
+    record = record_env(spec.appid) if config.Settings.load().record_shaders else {}
+    env = {**shader_env(spec.appid), **record, **opt_env}  # the game's own launch options win
     env.update({
         "STEAM_COMPAT_DATA_PATH": str(prefix),
         "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(steam.steam_root()),
@@ -262,7 +284,9 @@ def run_test(spec: RunSpec, workspace: int | None, seconds: float = 60, progress
     if alive_at_end and code is not None:
         code = None  # a loader exited, but the game it started was still running
     survived = alive_at_end and not diagnosis.crashed and not diagnosis.game_log_errors
-    return RunResult(survived, took, code, log, diagnosis, spec.proton.display, spec_prefix)
+    result = RunResult(survived, took, code, log, diagnosis, spec.proton.display, spec_prefix)
+    _record(log_dir, result)
+    return result
 
 
 def spec_for(entry: steam.LibraryEntry, tools: list[steam.Proton]) -> RunSpec:
@@ -332,10 +356,11 @@ def find_entry(user: steam.SteamUser, query: str) -> steam.LibraryEntry:
 
 
 def _alive(pid: int) -> bool:
+    """Running, not a zombie: a killed wrapper we started stays a zombie until reaped, and would look alive."""
     try:
         os.kill(pid, 0)
-        return True
-    except OSError:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
         return False
 
 
@@ -346,9 +371,18 @@ def prune_logs(keep: int = 20) -> None:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20) -> RunResult:
+_STOPPED: set[str] = set()  # tokens of games the user stopped
+
+
+def stop(token: str) -> None:
+    """End a game started by play(); play() then returns without calling it a crash."""
+    _STOPPED.add(token)
+    _kill_token(token)
+
+
+def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20, token: str = "") -> RunResult:
     """Run the game until it ends, with a Proton log. The log is kept only if it crashed
-    (non-zero exit, or a crash in the log); a clean exit deletes it. Blocks."""
+    (non-zero exit, or a crash in the log); a clean exit deletes it. Blocks. Pass `token` to stop() it."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     log_dir = state_dir() / "logs" / f"{spec.appid}-{stamp}-play"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -356,7 +390,7 @@ def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20) -> RunResult:
     prefix = None if runners.is_pseudo(spec.proton) else (spec.prefix or steam.prefix_dir(spec.appid))
     if prefix:
         prefix.mkdir(parents=True, exist_ok=True)
-    token = uuid.uuid4().hex
+    token = token or uuid.uuid4().hex
     cmd, env = build_command(spec, log_dir, token)
     pidfile, rcfile = log_dir / "pid", log_dir / "exit-code"
     cwd = spec.start_dir if spec.start_dir.is_dir() else spec.exe.parent
@@ -381,6 +415,10 @@ def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20) -> RunResult:
             elif time.time() - exited_at > 3:
                 break
         time.sleep(poll)
+    if token in _STOPPED:  # the user pressed Stop: no crash, no verdict
+        _STOPPED.discard(token)
+        shutil.rmtree(log_dir, ignore_errors=True)
+        return RunResult(True, time.time() - t0, None, None, Diagnosis(), spec.proton.display, prefix)
     if game_seen:
         code = None  # the loader's exit code says nothing about the game: judge by the logs
     log = find_log(log_dir, spec.appid)
@@ -391,6 +429,12 @@ def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20) -> RunResult:
                        spec.proton.display, prefix)
     if crashed:
         (log_dir / "diagnosis.txt").write_text("\n".join(diagnosis.summary()) + f"\nexit code: {code}\n")
+        _record(log_dir, result)
+        prune_logs(keep_logs)
+    elif result.seconds >= PLAY_PROOF:  # a long clean run is evidence it works: keep only the verdict
+        for f in log_dir.iterdir():
+            f.unlink()
+        _record(log_dir, result)
         prune_logs(keep_logs)
     else:
         shutil.rmtree(log_dir, ignore_errors=True)
@@ -427,3 +471,47 @@ def with_steam_logging(options: str, appid: int, on: bool) -> str:
         return shlex.quote(w)
     out = " ".join(q(w) for w in words)
     return "" if out == "%command%" else out
+
+
+# Library badges: (key, label). The label is always shown, so meaning never rests on colour alone.
+STATUSES = {"works": "Works", "fix": "Needs a fix", "untested": "Not tested", "anticheat": "Anti-cheat"}
+
+
+# shortcut: a clean Play counts as "Works" after this long; a real check would need to see the game's menu.
+PLAY_PROOF = 60
+
+
+def _record(log_dir: Path, res: RunResult) -> None:
+    """Write the run's verdict, the only thing the Library badge reads."""
+    kinds = {f.kind for f in res.diagnosis.findings}
+    key = "works" if res.survived else "anticheat" if "anticheat" in kinds else "fix"
+    (log_dir / "result").write_text(key)
+
+
+def status(entry: steam.LibraryEntry) -> str:
+    """Badge key from the newest run with a verdict (Test, Fix it, a long clean Play, or a crash).
+    Logs without one (Steam launches, older runs) prove nothing: "untested". Reads no logs, so it is cheap.
+    shortcut: prune_logs can drop the run that held the verdict; the badge then falls back to "untested"."""
+    runs = [p for p in (state_dir() / "logs").glob(f"{entry.appid}-*")
+            if (p / "result").is_file() or (p / "diagnosis.txt").is_file()]
+    if not runs:
+        return "untested"
+    newest = max(runs, key=lambda p: p.stat().st_mtime)
+    try:
+        key = (newest / "result").read_text().strip()
+    except OSError:
+        return "fix"  # a crash kept by Play before verdicts were recorded
+    return key if key in STATUSES else "untested"
+
+
+def with_game_arg(options: str, arg: str, on: bool) -> str:
+    """Launch options with a game argument (like -dx11) added or removed."""
+    out = re.sub(rf"(?<!\S){re.escape(arg)}(?!\S)", "", options or "")
+    out = re.sub(r"\s+", " ", out).strip()
+    if not on:
+        return out
+    words = shlex.split(out)
+    if "%command%" in words and words.index("%command%") > 0:
+        raise RuntimeError("This game's launch options set variables (like the Steam log), and Steam can't add "
+                           "arguments to those for non-Steam games. Turn off “Log Steam launches” first.")
+    return f"{out} {arg}".strip()

@@ -17,8 +17,13 @@ def _path() -> Path:
     return base / "proton-porter/settings.json"
 
 
+def first_run() -> bool:
+    """No settings saved yet: the welcome is shown (it saves them, so it shows once)."""
+    return not _path().exists()
+
+
 def _default_games_dir() -> str:
-    for p in ("~/Storage/Games", "~/Games", "~/games"):
+    for p in ("~/Games", "~/games"):
         q = Path(p).expanduser()
         if q.is_dir():
             return str(q)
@@ -47,6 +52,7 @@ class Settings:
     check_updates: bool = True
     repack_check_md5: bool = True  # check FitGirl/DODI .bin files against their MD5 list first
     repack_use_wine: bool = False  # run repack installers with the system's Wine instead of Proton
+    record_shaders: bool = False  # debug: Steam's shader recorder on Play; adds a recording file every run
 
     @classmethod
     def load(cls) -> "Settings":

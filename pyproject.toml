@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "proton-porter"
+dynamic = ["version"]
+description = "Add Windows games to Steam with Proton: loader DLLs, saves, collections sorted out"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["vdf"]
+# The window also needs system PyGObject, GTK4 and libadwaita (pip cannot provide them).
+
+[project.urls]
+Homepage = "https://github.com/Xmilon/proton-porter"
+
+[project.scripts]
+proton-porter = "proton_porter.cli:_entry"
+
+[tool.setuptools]
+packages = ["proton_porter", "proton_porter.ui"]
+
+[tool.setuptools.package-data]
+proton_porter = ["data/*", "assets/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "proton_porter.__version__" }

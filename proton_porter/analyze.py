@@ -95,6 +95,8 @@ class Analysis:
     mods: list = field(default_factory=list)  # knowledge.KnownMod
     native: bool = False  # a Linux program: added without Proton
     emulator: object = None  # knowledge.Emulator when the game runs in a bundled emulator
+    rom: Path | None = None  # a game file started by a native emulator (exe is the emulator)
+    anticheat: bool = False  # EasyAntiCheat or BattlEye found
 
 
 def game_root(exe: Path) -> Path:
@@ -341,8 +343,8 @@ def analyze(exe: Path, search_roots: list[Path] | None = None) -> Analysis:
     except OSError:
         local = {}
     for stem in sorted(local):
-        if stem in PROXY_DLLS and PROXY_DLLS[stem]:
-            a.dlls.append(DllChoice(stem, PROXY_DLLS[stem], True))
+        if stem in PROXY_DLLS and (reason := PROXY_DLLS[stem]):
+            a.dlls.append(DllChoice(stem, reason, True))
         elif stem in SOMETIMES_NATIVE:
             a.dlls.append(DllChoice(stem, SOMETIMES_NATIVE[stem], False))
 
@@ -362,8 +364,10 @@ def analyze(exe: Path, search_roots: list[Path] | None = None) -> Analysis:
             else:
                 a.dlls.append(DllChoice(dll, mod.name, True))
     if {"easyanticheat", "easyanticheat_eos"} & (names | root_names):
+        a.anticheat = True
         a.warnings.append("EasyAntiCheat found. Online play only works if the developer enabled Proton support.")
     if "battleye" in names | root_names:
+        a.anticheat = True
         a.warnings.append("BattlEye found. Online play only works if the developer enabled Proton support.")
     if any(n.startswith(("vcredist", "vc_redist")) for n in names | root_names) or \
             {"_commonredist", "_redist", "redist"} & root_names:
@@ -389,7 +393,14 @@ def analyze(exe: Path, search_roots: list[Path] | None = None) -> Analysis:
         else:
             a.notes.append(f"Runs in an emulator: {emu.name} ({emu.ui_exe.name}). Game files: {games}. "
                            f"You can also add the emulator itself as a second Steam entry.")
-        a.notes.append("A native Linux build of the emulator is usually smoother than the Windows one under Proton.")
+        from . import emulators
+        entry = next((e for e in emulators.load() if e["id"] == emu.entry_id), None)
+        if entry and (entry.get("flatpak") or emulators.find_native(entry)):
+            a.notes.append("Emulators run much better as native Linux builds; see the native entry option.")
+        else:
+            a.notes.append("A native Linux build of the emulator is usually smoother than the Windows one under Proton.")
+        if entry:
+            a.notes.append(emulators.controller_hint(entry))
 
     a.saves = find_saves(a, search_roots if search_roots is not None else default_search_roots())
     return a
@@ -443,7 +454,7 @@ def best_exe(folder: Path, max_depth: int = 4) -> Path | None:
 
 def scan_folder(folder: Path, search_roots: list[Path] | None = None) -> list[tuple[Analysis, bool]]:
     """Each sub-folder that holds a Windows program, with a guess whether it is a game."""
-    out = []
+    out: list[tuple[Analysis, bool]] = []
     try:
         children = sorted((c for c in Path(folder).iterdir() if c.is_dir() and not SKIP_DIRS.match(c.name)),
                           key=lambda c: c.name.lower())
@@ -466,3 +477,34 @@ def scan_folder(folder: Path, search_roots: list[Path] | None = None) -> list[tu
                   or any(n.endswith((".pak", ".forge", ".bsa", ".ba2", ".pck", ".assets")) for n in here))
         out.append((a, likely))
     return out
+
+
+VERDICTS = ("works", "fix", "online")
+
+
+def verdict(a: Analysis) -> tuple[str, str, str]:
+    """(key, headline, one line why) for the Add summary card."""
+    if a.anticheat:
+        return "online", "Won't work online", "Anti-cheat found. Offline or single-player parts may still run."
+    fixes = [d.name for d in a.dlls if d.enabled]
+    if a.warnings:
+        return "fix", "Needs a fix", a.warnings[0]
+    if fixes or a.emulator is not None:
+        what = f"loader DLLs ({', '.join(fixes[:3])})" if fixes else "the emulator's own settings"
+        return "fix", "Needs a fix, done for you", f"Proton Porter sets up {what} when it adds the game."
+    return "works", "Likely works", "Nothing unusual found. Add it and press Play."
+
+
+def unreal_dx11(exe: Path) -> bool:
+    """An Unreal Engine game (<Game>/Binaries/Win64/*-Shipping.exe) with the D3D11 renderer built in, so it
+    accepts -dx11: DXVK then builds shaders as the game loads them, with much less stutter than DX12."""
+    exe = Path(exe)
+    if not (exe.name.lower().endswith("-shipping.exe") and exe.parent.name.lower() == "win64"
+            and exe.parent.parent.name.lower() == "binaries"):
+        return False
+    try:
+        import mmap
+        with open(exe, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            return data.find(b"D3D11RHI") >= 0
+    except (OSError, ValueError):
+        return False
