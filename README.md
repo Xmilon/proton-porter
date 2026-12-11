@@ -70,9 +70,21 @@ It backs up `shortcuts.vdf`, `config.vdf` and the collections file to
 
 ## Install
 
+Download from the [latest release](https://github.com/Xmilon/proton-porter/releases/latest):
+
+| Distro | File | Install |
+|---|---|---|
+| Ubuntu 24.04+, Debian 13+, Mint 22+, Pop!_OS 24.04+ | `proton-porter_<version>_amd64.deb` | `sudo apt install ./proton-porter_*_amd64.deb` |
+| Fedora 39+, Nobara | `proton-porter-<version>-1.x86_64.rpm` | `sudo dnf install ./proton-porter-*.rpm` |
+| openSUSE Tumbleweed | the same `.rpm` | `sudo zypper install ./proton-porter-*.rpm` |
+| Arch, Manjaro, CachyOS | `PKGBUILD` in the tarball | `makepkg -si` |
+| Anything else | `proton-porter-<version>.tar.gz` | see below |
+
+Each package is installed and started on its distro in CI before a release goes out.
+
 ```sh
-tar xf proton-porter-1.2.0.tar.gz
-cd proton-porter-1.2.0
+tar xf proton-porter-<version>.tar.gz
+cd proton-porter-<version>
 ./install.sh            # asks before installing missing packages
 ```
 
