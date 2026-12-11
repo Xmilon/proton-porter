@@ -3,3 +3,9 @@ __pycache__/
 dist/
 # personal notes, never published
 HANDOFF.md
+docs/PERSONAL-NOTES.md
+build/
+*.egg-info/
+# Rust log scanner build output (native/)
+native/target/
+proton_porter/_logscan*.so

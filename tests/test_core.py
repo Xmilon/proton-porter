@@ -129,7 +129,9 @@ class Sandbox(unittest.TestCase):
         root = self.tmp / "Old/My Game"
         self.assertIsNone(apply.folder_busy(root, 0))
         self.assertIn("changed", apply.folder_busy(root, 60))
-        import subprocess, sys, time
+        import subprocess
+        import sys
+        import time
         writer = subprocess.Popen([sys.executable, "-c",
                                    f"f=open({str(root / 'part.tmp')!r},'w'); import time; time.sleep(30)"])
         try:
@@ -200,6 +202,15 @@ class Sandbox(unittest.TestCase):
         s.save()
         self.assertEqual((Settings.load().collection, Settings.load().mangohud), ("Ported", True))
         self.assertEqual(oct((self.tmp / "cfg/proton-porter/settings.json").stat().st_mode & 0o777), "0o600")
+
+    def test_settings_old_keys_ignored(self):
+        from proton_porter.config import Settings
+        cfg = self.tmp / "cfg2/proton-porter"
+        cfg.mkdir(parents=True)
+        os.environ["XDG_CONFIG_HOME"] = str(self.tmp / "cfg2")
+        (cfg / "settings.json").write_text('{"collection": "Old", "gamemode": true, "color_scheme": "dark"}')
+        s = Settings.load()
+        self.assertEqual((s.collection, s.gamemode), ("Old", True))
 
     def test_valve_names(self):
         from proton_porter.steam import _valve_internal

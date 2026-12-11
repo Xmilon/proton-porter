@@ -1,22 +1,5 @@
 [
   {
-    "id": "onlinefix",
-    "name": "OnlineFix",
-    "detect": [
-      "OnlineFix64.dll",
-      "OnlineFix.dll",
-      "OnlineFix.ini",
-      "OnlineFix.url"
-    ],
-    "overrides": [
-      "winmm"
-    ],
-    "notes": [
-      "OnlineFix build: Steam has to be running and logged in while you play (online play goes through Steam's Spacewar app)."
-    ],
-    "proton": "Proton-GE"
-  },
-  {
     "id": "heated-metal",
     "name": "Heated Metal (Rainbow Six Siege)",
     "detect": [
@@ -129,18 +112,6 @@
     "overrides": [],
     "notes": [
       "Reloaded-II found. It is a .NET app: it needs `protontricks <appid> dotnet8` (or a recent Proton-GE) to start."
-    ]
-  },
-  {
-    "id": "codex",
-    "name": "CODEX / Steam emulator",
-    "detect": [
-      "steam_emu.ini",
-      "codex.ini"
-    ],
-    "overrides": [],
-    "notes": [
-      "Steam emulator files found. Works without Steam running; Proton-GE is the safer choice."
     ]
   },
   {

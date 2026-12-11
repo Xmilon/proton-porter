@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__, steam
 from .analyze import analyze, overrides_string
-from .apply import Choices, Job, apply, apply_many, describe, parse_env
+from .apply import Choices, Job, apply_many, describe, parse_env
 from .config import Settings
 
 
@@ -70,11 +70,25 @@ def _main(argv: list[str] | None = None) -> int:
     add.add_argument("--artwork", action="store_true", help="fetch SteamGridDB artwork (key from Settings)")
     add.add_argument("--with-emulator", action="store_true",
                      help="for games in an emulator bundle: also add the emulator itself as a second entry")
+    add.add_argument("--native-emulator", action="store_true",
+                     help="for a Windows emulator bundle: also add its game file as a native Linux entry "
+                          "(copies the bundle's user data unless the native one has some)")
+    add.add_argument("--copy-keys", action="store_true", help="with --native-emulator: also copy keys and firmware")
     add.add_argument("--dry-run", action="store_true")
 
     sc = sub.add_parser("scan", help="list the games in a folder's sub-folders")
     sc.add_argument("folder", type=Path)
     sub.add_parser("list", help="list non-Steam games in the library")
+
+    ar = sub.add_parser("add-rom", help="add a game file (ROM, disc image) to Steam, started by a native emulator")
+    ar.add_argument("file", type=Path)
+    ar.add_argument("--emulator", help="catalogue id, e.g. dolphin (default: the first installed one)")
+    ar.add_argument("--name")
+    ar.add_argument("--collection", help="default: the system's (Switch, GameCube, ...)")
+    ar.add_argument("--no-artwork", action="store_true")
+    sr_ = sub.add_parser("scan-roms", help="list the game files in a folder, grouped by system")
+    sr_.add_argument("folder", type=Path)
+    sr_.add_argument("--add", action="store_true", help="add the ones with an installed emulator")
 
     sub.add_parser("protons", help="list Proton versions Steam can use")
     sub.add_parser("mods", help="list the known cracks/mods and what each needs")
@@ -148,6 +162,8 @@ def _main(argv: list[str] | None = None) -> int:
         for info, likely in scan_folder(a.folder, []):
             print(f"[{'x' if likely else ' '}] {info.name:30} {info.engine:24} {info.exe}")
         return 0
+    if a.cmd in ("add-rom", "scan-roms"):
+        return _roms(a)
     if a.cmd == "list":
         for e in steam.library(steam.users()[0]):
             print(f"{e.appid:<11} {e.name:30} {e.tool or '-':20} {e.exe}")
@@ -192,10 +208,13 @@ def _main(argv: list[str] | None = None) -> int:
     if not users:
         print("No Steam user found. Log in to Steam once first.", file=sys.stderr)
         return 1
+    from . import emulators
+    # emulator bundle under Proton
+    preset_gm = info.emulator is not None and not info.native and not runners.is_pseudo(tool) and emulators.proton_preset()
     c = Choices(name=a.name or info.name, proton=tool, user=users[0], move_to=a.move_to,
                 args=a.args, extra_env=parse_env(a.env), collection=a.collection,
                 saves=[] if a.no_saves else info.saves, restart_steam=not a.no_restart,
-                mangohud=a.mangohud, gamemode=a.gamemode, proton_log=a.log,
+                mangohud=a.mangohud, gamemode=a.gamemode or preset_gm, proton_log=a.log,
                 artwork_key=Settings.load().steamgriddb_key if a.artwork else "")
     print()
     print(describe(info, overrides_string(info.dlls), c))
@@ -207,6 +226,9 @@ def _main(argv: list[str] | None = None) -> int:
         ea = analyze(info.emulator.ui_exe, [])
         jobs.append(Job(ea, overrides_string(ea.dlls), replace(c, name=f"{c.name} (emulator)", move_to=None,
                                                              saves=[], args="")))
+    native_notes: list[str] = []
+    if a.native_emulator:
+        native_notes = _native_job(a, info, c, jobs)
     results = apply_many(jobs, _progress, Settings.load().keep_backups, c.restart_steam)
     for extra in results[1:]:
         print(f"Also added: {extra.name} (appid {extra.appid})" if not isinstance(extra, Exception)
@@ -215,11 +237,82 @@ def _main(argv: list[str] | None = None) -> int:
     if isinstance(r, Exception):
         raise r
     print(f"\nDone: “{r.name}” (appid {r.appid}) {'updated' if r.updated else 'added'}. Backup: {r.backup}")
-    for n in r.notes:
+    for n in r.notes + native_notes:
         print(f"  {n}")
     if not r.collection_ok:
         print("  Couldn't add it to the collection (Steam's collection file wasn't found).")
     return 0
+
+
+def _native_job(a, info, c, jobs) -> list[str]:
+    """--native-emulator: copy the bundle's user data, add the game file's native entry to jobs; returns notes."""
+    from . import emulators
+    offer = emulators.native_offer(info.emulator) if info.emulator else None
+    if offer is None:
+        return ["No native entry: this isn't an emulator bundle with a game file and a known native build."]
+    entry, native, rom = offer
+    if native is None:
+        cmd = emulators.install_command(entry)
+        return [f"{entry['name']} has no native build installed. Install it first: {' '.join(cmd or [])}"]
+    notes = emulators.copy_user_data(entry, native, info.emulator.ui_exe.parent, a.copy_keys)
+    rom = emulators.moved_rom(rom, info.root, c.move_to)  # the game's folder moves before the entry is written
+    job = emulators.rom_job(rom, entry, native, c.user, f"{c.name} (native)", c.collection, c.artwork_key, c.overlay)
+    jobs.append(job)
+    return [*notes, f"Also added a native entry “{job.choices.name}” for {rom.name}."]
+
+
+def _roms(a) -> int:
+    from . import emulators
+    users = steam.users()
+    if not users:
+        print("No Steam user found. Log in to Steam once first.", file=sys.stderr)
+        return 1
+    key = Settings.load().steamgriddb_key
+    jobs = []
+    if a.cmd == "add-rom":
+        if not a.file.is_file():
+            print(f"Error: {a.file} is not a file", file=sys.stderr)
+            return 1
+        cands = emulators.for_rom(a.file)
+        if a.emulator:
+            cands = [e for e in emulators.load() if e["id"] == a.emulator]
+        if not cands:
+            print(f"No emulator in the catalogue opens {a.file.suffix or a.file.name} files.", file=sys.stderr)
+            return 1
+        found = [(e, n) for e in cands if (n := emulators.find_native(e))]
+        if not found:
+            print("No native emulator is installed for this file. Candidates:", file=sys.stderr)
+            for e in cands:
+                cmd = emulators.install_command(e)
+                print(f"  {e['id']:14} {e['name']}: " + (" ".join(cmd) if cmd else e["notes"] or "install it from your distro"),
+                      file=sys.stderr)
+            return 1
+        entry, native = found[0]
+        jobs.append(emulators.rom_job(a.file, entry, native, users[0], a.name or "", a.collection or "",
+                                      "" if a.no_artwork else key))
+        print(f"{jobs[0].choices.name}: {entry['name']}")
+        print(f"Controller: {emulators.controller_hint(entry)}")
+    else:
+        for rom, e, native in emulators.resolve(emulators.scan_roms(a.folder)):
+            tag = f"[x] {e['id']}" if native else f"[ ] needs {e['id']}"
+            print(f"{e['system']:14} {emulators.clean_name(rom):36} {tag:24} {rom}")
+            if native and a.add:
+                jobs.append(emulators.rom_job(rom, e, native, users[0], artwork_key=key))
+        if not a.add:
+            return 0
+    if not jobs:
+        print("Nothing to add.")
+        return 0
+    settings = Settings.load()
+    results = apply_many(jobs, _progress, settings.keep_backups, settings.reopen_steam)
+    bad = 0
+    for r in results:
+        if isinstance(r, Exception):
+            bad += 1
+            print(f"Error: {r}", file=sys.stderr)
+        else:
+            print(f"Done: “{r.name}” (appid {r.appid}) {'updated' if r.updated else 'added'}")
+    return 1 if bad else 0
 
 
 def _gui(argv: list[str] | None) -> int:

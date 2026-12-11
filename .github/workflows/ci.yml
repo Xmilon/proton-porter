@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff and mypy
+        run: pip install ruff mypy
+      - name: Ruff
+        run: ruff check proton_porter tests
+      - name: Mypy
+        run: mypy proton_porter
+
+  test:
+    name: tests (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm python python-vdf 7zip
+          - distro: ubuntu
+            image: ubuntu:24.04
+            install: apt-get update && apt-get install -y python3 python3-vdf p7zip-full
+          - distro: fedora
+            image: fedora:latest
+            install: dnf -y install python3 python3-vdf 7zip
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install packages
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: python3 -m compileall -q proton_porter tests
+      - name: Unit tests
+        run: python3 -m unittest discover tests
+
+  native:
+    name: Rust log scanner (parity with Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install vdf
+      - name: Build
+        run: cd native && cargo build --release && cp target/release/lib_logscan.so ../proton_porter/_logscan.abi3.so
+      - name: Unit tests with the scanner
+        run: python3 -m unittest discover tests
+
+  pip:
+    name: pip install smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - run: proton-porter --help
+
+  scanner:
+    name: Rust scanner for releases (old glibc, loads on every distro)
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - run: apt-get update && apt-get install -y curl build-essential python3
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          . "$HOME/.cargo/env"
+          cd native && cargo build --release
+          cp target/release/lib_logscan.so ../_logscan.abi3.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scanner
+          path: _logscan.abi3.so
+
+  packages:
+    name: package (${{ matrix.kind }})
+    needs: scanner
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - kind: deb
+            image: ubuntu:22.04
+            setup: apt-get update && apt-get install -y python3
+          - kind: rpm
+            image: fedora:latest
+            setup: dnf -y install rpm-build python3
+          - kind: tar
+            image: ubuntu:22.04
+            setup: apt-get update && apt-get install -y python3
+    container: ${{ matrix.image }}
+    steps:
+      - run: ${{ matrix.setup }}
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: scanner
+          path: proton_porter
+      - name: Build
+        run: |
+          if [ "${{ matrix.kind }}" = tar ]; then scripts/build-release.sh; else scripts/build-packages.sh ${{ matrix.kind }}; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.kind }}
+          path: dist/*
+
+  install:
+    name: install on ${{ matrix.image }}
+    needs: packages
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:13
+            install: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ./*.deb
+          - image: ubuntu:24.04
+            install: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ./*.deb
+          - image: fedora:latest
+            install: dnf -y install ./*.rpm
+          - image: opensuse/tumbleweed
+            install: zypper --non-interactive install --allow-unsigned-rpm ./*.rpm
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+      - run: ${{ matrix.install }}
+      - name: Starts, GTK and libadwaita load, Rust scanner loads
+        run: |
+          proton-porter --help >/dev/null
+          PYTHONPATH=/usr/share/proton-porter python3 -c "
+          import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
+          from gi.repository import Adw, Gtk
+          import proton_porter.ui.library
+          from proton_porter import diagnose
+          assert diagnose._logscan is not None, 'Rust scanner did not load'"
+
+  release:
+    name: attach to the GitHub release
+    needs: [lint, test, install]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Create the release if needed, then upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Proton Porter ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --clobber

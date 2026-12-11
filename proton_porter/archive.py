@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 import shutil
 import subprocess
 import tarfile
@@ -67,13 +69,29 @@ def _safe(name: str) -> bool:
     return not (name.startswith(("/", "\\")) or ".." in parts or re.match(r"^[A-Za-z]:", name))
 
 
+def _no_links(path: Path, names: list[str]) -> None:
+    # Links are refused outright: listings can't show targets reliably across 7-Zip versions.
+    if names:
+        raise ArchiveError(f"{path.name} contains links ({names[0]}); not extracting")
+
+
+def _check_tree(dest: Path) -> None:
+    """After a 7-Zip extraction: no symlink may point outside dest."""
+    root = dest.resolve()
+    for base, dirs, files in os.walk(dest, followlinks=False):
+        for n in dirs + files:
+            p = Path(base, n)
+            if p.is_symlink() and root not in p.resolve().parents:
+                raise ArchiveError(f"link {p.relative_to(dest)} points outside the folder")
+
+
 def list_entries(path: Path) -> list[Entry]:
     """Every file in the archive with its size (and CRC when recorded)."""
     path = Path(path)
     if is_tar(path):
         tf, proc = _tar_open(path)
         try:
-            out = [Entry(m.name.rstrip("/"), m.size) for m in tf if m.isreg()]
+            out: list[Entry] = [Entry(m.name.rstrip("/"), m.size) for m in tf if m.isreg()]
         except (tarfile.TarError, OSError, EOFError) as error:
             raise ArchiveError(f"Can't read {path.name}: {error}") from error
         finally:
@@ -85,6 +103,7 @@ def list_entries(path: Path) -> list[Entry]:
     if _plain_zip(path):
         try:
             with zipfile.ZipFile(path) as zf:
+                _no_links(path, [i.filename for i in zf.infolist() if stat.S_ISLNK(i.external_attr >> 16)])
                 return [Entry(i.filename.rstrip("/"), i.file_size, i.CRC) for i in zf.infolist() if not i.is_dir()]
         except (zipfile.BadZipFile, OSError) as error:
             raise ArchiveError(f"Can't read {path.name}: {error}") from error
@@ -92,10 +111,15 @@ def list_entries(path: Path) -> list[Entry]:
                          capture_output=True, text=True, errors="replace")
     if res.returncode not in (0, 1) and not res.stdout.strip():
         raise ArchiveError(f"Can't read {path.name}: {res.stderr.strip() or res.stdout.strip()}")
-    out: list[Entry] = []
+    out = []
+    links: list[str] = []
     block: dict[str, str] = {}
     for line in (res.stdout + "\n\n").splitlines():
         if not line.strip():
+            attrs = block.get("Attributes", "").split()
+            if block.get("Path") and (block.get("Symbolic Link") or block.get("Hard Link")
+                                      or (attrs and attrs[-1][:1] == "l")):
+                links.append(block["Path"])
             if block.get("Path") and block.get("Folder", "-") != "+" and not block.get("Attributes", "").startswith("D"):
                 crc = block.get("CRC", "").strip()
                 try:
@@ -107,6 +131,7 @@ def list_entries(path: Path) -> list[Entry]:
         elif " = " in line:
             k, v = line.split(" = ", 1)
             block[k.strip()] = v
+    _no_links(path, links)
     if not out and res.returncode:
         raise ArchiveError(f"Can't read {path.name}: {res.stderr.strip() or 'unknown format'}")
     return out
@@ -156,7 +181,7 @@ def _extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             src = tf.extractfile(m)
             with open(target, "wb") as out:
-                shutil.copyfileobj(src, out)
+                shutil.copyfileobj(src, out)  # type: ignore[arg-type]  # isreg() members always have a file
             target.chmod(0o755 if m.mode & 0o111 else 0o644)
         # links, devices and fifos are skipped, as filter="data" would refuse them
 
@@ -204,6 +229,7 @@ def extract(archive: Path, dest: Path, password: str = "", progress: Progress = 
         if res.returncode != 0:
             raise ArchiveError(f"7-Zip failed (code {res.returncode}): "
                                f"{(res.stderr or res.stdout).strip().splitlines()[-1:] or ['no message']}")
+        _check_tree(dest)
     problems = verify(dest, entries, progress)
     if problems:
         more = f" (+{len(problems) - 5} more)" if len(problems) > 5 else ""

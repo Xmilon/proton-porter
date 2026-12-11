@@ -6,6 +6,8 @@ its version strings, and its main icon. Nothing is executed.
 
 from __future__ import annotations
 
+import mmap
+import os
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,7 +40,10 @@ class PEInfo:
 class PEFile:
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.data = self.path.read_bytes()
+        with open(self.path, "rb") as fh:
+            # Mapped, not read: a game .exe can be 500 MB. The mapping closes when this object is collected.
+            self.data: bytes | mmap.mmap = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) \
+                if os.fstat(fh.fileno()).st_size else b""
         d = self.data
         if d[:2] != b"MZ":
             raise PEError("not a Windows executable")
@@ -70,7 +75,9 @@ class PEFile:
         raise PEError(f"RVA {rva:#x} outside every section")
 
     def cstr(self, off: int) -> str:
-        end = self.data.index(b"\0", off)
+        end = self.data.find(b"\0", off)
+        if end < 0:
+            raise ValueError("unterminated string")
         return self.data[off:end].decode("latin-1")
 
     # ------------------------------------------------------------------ imports

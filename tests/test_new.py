@@ -1,6 +1,5 @@
 """Tests for diagnose, runner, retry, archive, protontools and the known-mods list."""
 
-import json
 import os
 import shutil
 import subprocess
@@ -35,7 +34,7 @@ esac
 """
 
 
-def fake_proton(root: Path, name: str) -> "steam.Proton":
+def fake_proton(root: Path, name: str) -> "steam.Proton":  # noqa: F821 - imported inside, after the env is set
     from proton_porter import steam
     d = root / name
     d.mkdir(parents=True)
@@ -82,11 +81,11 @@ class Diagnose(unittest.TestCase):
 
     def test_error_popup_counts_as_failure(self):
         from proton_porter.diagnose import parse_log
-        d = parse_log('1:trace:loaddll:build_module Loaded L"Z:\\g\\OnlineFix.dll" at 784D0000: native\n'
+        d = parse_log('1:trace:loaddll:build_module Loaded L"Z:\\g\\HeatedMetal.dll" at 784D0000: native\n'
                       '2:trace:loaddll:build_module Loaded L"Z:\\g\\steam_api.dll" at 79400000: native\n'
                       '3:fixme:ntdll:NtRaiseHardError 0x50000018 4 0x3 0x206e664 0 0x206e674: stub\n')
         self.assertTrue(d.crashed)
-        self.assertEqual(d.crash_module, "OnlineFix.dll")
+        self.assertEqual(d.crash_module, "HeatedMetal.dll")
 
     def test_clean_log(self):
         from proton_porter.diagnose import parse_log
@@ -100,14 +99,12 @@ class Mods(core.Sandbox):
         from proton_porter import knowledge
         from proton_porter.analyze import analyze, overrides_string
         here = self.exe.parent
-        (here / "OnlineFix64.dll").write_bytes(b"MZ")
         (here / "doorstop_config.ini").write_text("")
         (here / "winhttp.dll").write_bytes(b"MZ")
         ids = {m.id for m in knowledge.detect(here, here.parents[2])}
-        self.assertEqual(ids, {"onlinefix", "bepinex"})
+        self.assertEqual(ids, {"bepinex"})
         a = analyze(self.exe, [])
         self.assertEqual(overrides_string(a.dlls), "winhttp=n,b;winmm=n,b")
-        self.assertTrue(any("OnlineFix build" in n for n in a.notes))
 
     def test_json_is_valid(self):
         from proton_porter import knowledge
@@ -224,6 +221,72 @@ class Archives(core.Sandbox):
             archive.extract(t, self.tmp / "dest")
         self.assertFalse((self.tmp / "escape.txt").exists())
 
+    def _zip_with(self, name, link=None):
+        z = self.tmp / "e.zip"
+        with zipfile.ZipFile(z, "w") as zf:
+            if link:
+                i = zipfile.ZipInfo(name)
+                i.external_attr = 0o120777 << 16
+                zf.writestr(i, link)
+            else:
+                zf.writestr(name, "x")
+        return z
+
+    def test_zip_unsafe_refused(self):
+        from proton_porter import archive
+        for name in ("/abs.txt", "../escape.txt"):
+            with self.assertRaises(archive.ArchiveError):
+                archive.extract(self._zip_with(name), self.tmp / "d")
+        with self.assertRaises(archive.ArchiveError):
+            archive.extract(self._zip_with("link", "/etc"), self.tmp / "d")
+        self.assertFalse((self.tmp / "d").exists())
+
+    def test_tar_absolute_refused_and_symlink_skipped(self):
+        import io
+        from proton_porter import archive
+        t = self.tmp / "abs.tar"
+        with tarfile.open(t, "w") as tf:
+            info = tarfile.TarInfo("/abs.txt")
+            info.size = 1
+            tf.addfile(info, io.BytesIO(b"x"))
+        with self.assertRaises(archive.ArchiveError):
+            archive.extract(t, self.tmp / "d")
+        t = self.tmp / "ln.tar"
+        with tarfile.open(t, "w") as tf:
+            ln = tarfile.TarInfo("link")
+            ln.type, ln.linkname = tarfile.SYMTYPE, "../../outside"
+            tf.addfile(ln)
+            info = tarfile.TarInfo("ok.txt")
+            info.size = 1
+            tf.addfile(info, io.BytesIO(b"x"))
+        try:  # data_filter raises on an escaping link; the old-Python fallback skips it
+            archive.extract(t, self.tmp / "d2")
+        except archive.ArchiveError:
+            pass
+        self.assertFalse(os.path.lexists(self.tmp / "d2/link"))
+
+    @unittest.skipUnless(shutil.which("7z"), "7z not installed")
+    def test_7z_links_and_dotdot_refused(self):
+        from proton_porter import archive
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "f").write_text("x")
+        os.symlink("/etc", src / "abs")
+        z = self.tmp / "l.7z"
+        subprocess.run(["7z", "a", "-snl", "-bso0", "-bsp0", str(z), "f", "abs"], cwd=src, check=True)
+        with self.assertRaises(archive.ArchiveError):
+            archive.extract(z, self.tmp / "d")
+        self.assertFalse((self.tmp / "d").exists())
+        # tree check catches a link that got through
+        d = self.tmp / "d3"
+        d.mkdir()
+        os.symlink(self.tmp, d / "out")
+        with self.assertRaises(archive.ArchiveError):
+            archive._check_tree(d)
+        # ".." in a 7z: 7z refuses to add it, so use a zip, which 7z lists
+        with self.assertRaises(archive.ArchiveError):
+            archive.extract(self._zip_with("../escape.txt"), self.tmp / "d4")
+
     def test_install_proton(self):
         from proton_porter import protontools
         build = self.tmp / "src/Proton-Test-1"
@@ -276,7 +339,7 @@ class Running(core.Sandbox):
         self.assertIsNone(r.exit_code)
 
     def test_survivor_is_stopped(self):
-        from proton_porter.runner import TOKEN_VAR, run_test
+        from proton_porter.runner import run_test
         r = run_test(self.spec(fake_proton(self.tmp, "P1"), "ok"), None, seconds=1.5, poll=0.1)
         self.assertTrue(r.survived)
         time.sleep(0.3)
@@ -349,10 +412,6 @@ class Running(core.Sandbox):
         self.assertEqual(rep.attempts[0].result.diagnosis.findings[0].kind, "missing-dll")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Updating(core.Sandbox):
     def test_check_compares_versions(self):
         from proton_porter import update
@@ -402,6 +461,57 @@ class Updating(core.Sandbox):
         self.assertEqual(bad.diagnosis.crash_module, "heatedmetal.dll")
         self.assertTrue(bad.log.is_file())
         self.assertIn("heatedmetal", (bad.log.parent / "diagnosis.txt").read_text())
+        self.assertEqual((bad.log.parent / "result").read_text(), "fix")
+
+    def test_stop_is_not_a_crash(self):
+        import threading
+        from proton_porter import runner
+        from proton_porter.runner import RunSpec, play, state_dir
+        proton = fake_proton(self.tmp, "P1")
+        out = []
+        t = threading.Thread(target=lambda: out.append(play(RunSpec(7, self.exe, self.exe.parent, proton,
+                                                                    "FAKE=ok %command%"), poll=0.1, token="tok7")))
+        t.start()
+        import time
+        time.sleep(1.5)
+        runner.stop("tok7")
+        t.join(20)
+        self.assertTrue(out and out[0].survived)
+        self.assertEqual(list((state_dir() / "logs").glob("7-*")), [])  # no verdict, no log
+
+    def test_games_get_their_own_shader_cache(self):
+        from proton_porter import runner, steam
+        from proton_porter.runner import RunSpec, build_command
+        proton = fake_proton(self.tmp, "P1")
+        _cmd, env = build_command(RunSpec(8, self.exe, self.exe.parent, proton, "MESA_SHADER_CACHE_MAX_SIZE=2G %command%"),
+                                  self.tmp, "t")
+        base = steam.steam_root() / "steamapps/shadercache/8"
+        self.assertEqual(env["__GL_SHADER_DISK_CACHE_PATH"], str(base / "nvidiav1"))
+        self.assertTrue((base / "nvidiav1").is_dir())
+        self.assertEqual(env["__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"], "1")
+        self.assertEqual(env["MESA_SHADER_CACHE_MAX_SIZE"], "2G")  # launch options win
+        self.assertEqual(runner.shader_env(8)["MESA_SHADER_CACHE_DIR"], str(base))
+        self.assertNotIn("ENABLE_VK_LAYER_VALVE_steam_fossilize_1", env)  # recording is a debug option, off
+        from proton_porter.config import Settings
+        st = Settings.load()
+        st.record_shaders = True
+        st.save()
+        _cmd, env = build_command(RunSpec(8, self.exe, self.exe.parent, proton), self.tmp, "t")
+        self.assertEqual(env["ENABLE_VK_LAYER_VALVE_steam_fossilize_1"], "1")
+        rec = runner.record_env(8)
+        self.assertEqual(rec["ENABLE_VK_LAYER_VALVE_steam_fossilize_1"], "1")
+        self.assertTrue(rec["STEAM_FOSSILIZE_DUMP_PATH"].startswith(str(base / "fozpipelinesv6") + "/"))
+
+    def test_long_clean_play_counts_as_works(self):
+        from unittest import mock
+        from proton_porter import runner
+        from proton_porter.runner import RunSpec, play, state_dir
+        proton = fake_proton(self.tmp, "P1")
+        with mock.patch.object(runner, "PLAY_PROOF", 0):
+            play(RunSpec(6, self.exe, self.exe.parent, proton, "FAKE=quick %command%"), poll=0.1)
+        (run,) = (state_dir() / "logs").glob("6-*")
+        self.assertEqual(sorted(f.name for f in run.iterdir()), ["result"])  # the log itself is gone
+        self.assertEqual(runner.status(runner.steam.LibraryEntry(6, "G", self.exe, self.exe.parent, "", "P1")), "works")
 
 
 class Repacks(core.Sandbox):
@@ -701,6 +811,7 @@ class Emulators(core.Sandbox):
         self.assertEqual(a.emulator.ui_exe.name, "fritchii.exe")
         self.assertEqual([r.name for r in a.emulator.roms], ["title.nup"])
         self.assertTrue(any("second Steam entry" in n for n in a.notes))
+        self.assertTrue(any("Switch Pro" in n for n in a.notes))  # controller hint
         self.assertIsNone(analyze(self.exe, []).emulator)
 
     def test_bundle_icon_is_the_games(self):
@@ -710,3 +821,91 @@ class Emulators(core.Sandbox):
         (d / "icon.ico").write_bytes(b"\0\0\1\0")
         self.assertEqual(game_icon_file(d / "lichii.exe", d), d / "icon.ico")
         self.assertIsNone(game_icon_file(self.exe, self.exe.parent))
+
+class LogScanParity(unittest.TestCase):
+    """The Rust scanner (native/, optional) must return exactly what diagnose.scan_text returns."""
+
+    LOG = "\n".join([
+        'err:module:import_dll Library MSVCP140.dll (which is needed by "C:\\Game\\game.exe") not found',
+        "err:module:LdrInitializeThunk Importing dlls for 'C:\\Game\\game.exe' failed, status c0000135",
+        'trace:loaddll:build_module Loaded L"C:\\Game\\winmm.dll" at 0000000180000000: native',
+        'trace:loaddll:build_module Loaded L"C:\\windows\\system32\\d3d11.dll" at 0000000180000000: native',
+        "0024:err:seh:NtRaiseHardError (0xc0000142,0,0,...)",
+        "seh:dispatch_exception backtrace: --- Exception 0xc0000005",
+        'seh:virtual_unwind backtrace: 0001: L"HeatedMetal.dll" + 007ff320',
+        'seh:virtual_unwind backtrace: 0002: L"ntdll.dll" + 0000a1',
+        "seh:dispatch_exception backtrace: --- Exception 0x406d1388",
+        'seh:virtual_unwind backtrace: 0001: L"game.exe" + 000010',
+        "wine: Unhandled page fault on read access to 0000000000000000 at address 00000001 (thread 0124)\r",
+        "  0 0x00000001 in game (+0x1234) (0x0000000000000000)",
+        "  1 0x7b012345 kernel32.dll+0x1234",
+        "  2 0x10001234 RainbowSix.exe+0x5f35b64",
+        "err:module:load_dll failed to load L\"xinput1_3.dll\"",
+        "wine: could not load vulkan-1.dll",
+        "DXVK: D3D11CoreCreateDevice: Failed to create D3D11 device",
+        "EasyAntiCheat service not running",
+    ]) + "\n"
+
+    def test_same_as_python(self):
+        from proton_porter import diagnose
+        if diagnose._logscan is None:
+            self.skipTest("Rust scanner not built (cd native && cargo build --release)")
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".log") as f:
+            f.write(self.LOG)
+            f.flush()
+            rust = diagnose._logscan.scan_file(f.name)
+        py = diagnose.scan_text(self.LOG)
+        self.assertTrue(py["exc"] and py["popup"] is not None and py["seh"] and py["imports"] and py["vulkan"] and py["eac"])
+        for key in py:
+            self.assertEqual(py[key], rust[key], key)
+
+
+class Precompile(core.Sandbox):
+    """Recorded shaders are replayed once per driver; Skip stops the replay."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from proton_porter import precompile, steam
+        tool = steam.steam_root() / "ubuntu12_64/fossilize_replay"
+        tool.parent.mkdir(parents=True)
+        tool.write_text('#!/bin/sh\necho "Fossilize INFO:    Overall 1 / 2"\nsleep "${FAKE_FOZ_SLEEP:-0}"\n'
+                        'echo "Fossilize INFO:    Overall 2 / 2"\n')
+        tool.chmod(0o755)
+        rec = steam.steam_root() / "steamapps/shadercache/9/fozpipelinesv6/steamapprun_pipeline_cache.1/a.foz"
+        rec.parent.mkdir(parents=True)
+        rec.write_bytes(b"x" * 4096)
+        patch = mock.patch.object(precompile, "discrete_gpu", return_value=0)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_replay_once(self):
+        import threading
+        from proton_porter import precompile
+        self.assertTrue(precompile.needed(9))
+        seen: list[float] = []
+        self.assertTrue(precompile.replay(9, "", seen.append, threading.Event()))
+        self.assertEqual(seen[-1], 1.0)
+        self.assertIn(0.5, seen)
+        self.assertFalse(precompile.needed(9))  # remembered for this driver
+        self.assertFalse(precompile.needed(10))  # no recording
+
+        rec = next(iter(precompile.recordings(9)))
+        rec.write_bytes(b"x" * 8192)  # the game recorded more while it ran
+        self.assertTrue(precompile.needed(9))
+        precompile.remember(9)  # ...and compiled it while running
+        self.assertFalse(precompile.needed(9))
+
+    def test_skip(self):
+        import threading
+        import time
+        from proton_porter import precompile
+        os.environ["FAKE_FOZ_SLEEP"] = "30"
+        self.addCleanup(os.environ.pop, "FAKE_FOZ_SLEEP", None)
+        cancel = threading.Event()
+        threading.Timer(0.5, cancel.set).start()
+        t = time.time()
+        self.assertFalse(precompile.replay(9, "", lambda f: None, cancel))
+        self.assertLess(time.time() - t, 10)
+        self.assertTrue(precompile.needed(9))  # asks again next time

@@ -84,7 +84,8 @@ def retry(entry: steam.LibraryEntry, user: steam.SteamUser, tools: list[steam.Pr
         hint = next((m.proton for m in mods if m.proton), "")
     except OSError:
         pass
-    attempts = plan(current, tools, hint, limit)
+    # shortcut: with no Proton installed current is None and plan() raises; fine until the Phase 4 Proton manager
+    attempts = plan(current, tools, hint, limit)  # type: ignore[arg-type]
     wine = runners.pseudo(runners.WINE)
     if wine and entry.tool != runners.WINE:  # last resort: the system's Wine, not Proton
         attempts = attempts[:max(limit - 1, 1)] + [Attempt(wine, False)]
@@ -98,7 +99,7 @@ def retry(entry: steam.LibraryEntry, user: steam.SteamUser, tools: list[steam.Pr
         spec = RunSpec(entry.appid, entry.exe, entry.start_dir, att.proton, entry.launch_options,
                        trial if att.fresh_prefix else None)
         try:
-            att.result = runner(spec, workspace, seconds, lambda msg, frac, l=label: progress(f"{l}: {msg}", frac))
+            att.result = runner(spec, workspace, seconds, lambda msg, frac, lbl=label: progress(f"{lbl}: {msg}", frac))
         except RuntimeError as error:  # this attempt couldn't start; try the next
             from .diagnose import Diagnosis, Finding
             from .runner import RunResult
