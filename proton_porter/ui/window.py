@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from importlib import resources
 from pathlib import Path
 from typing import Callable
@@ -11,7 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from .. import __version__, compat, config, runners, steam
 from ..analyze import Analysis, default_search_roots
 from ..config import MAKER, MAKER_URL, REPO_URL, Settings
-from .widgets import APP_ID, esc, install_app_icon, open_uri
+from .widgets import APP_ID, apply_theme, esc, install_app_icon, open_uri
 from .add import AddTab
 from .library import LibraryTab
 from .roms import RomTab
@@ -28,6 +29,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         install_app_icon()
         self.set_size_request(360, 360)  # Steam Deck and small windows
         self.settings = Settings.load()
+        apply_theme(os.environ.get("PROTON_PORTER_THEME") or self.settings.theme)  # the env var is for screenshots
         self.analysis: Analysis | None = None
         self.protons = steam.protons()
         self.runners = runners.all_runners()  # Protons + System Wine + Native Linux

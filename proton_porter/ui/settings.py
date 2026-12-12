@@ -10,7 +10,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 from .. import compat, protontools, runner, runners, steam
 from ..apply import parse_env
 from .jobs import details, plain
-from .widgets import esc, open_uri, tool_installed
+from .widgets import THEMES, apply_theme, esc, open_uri, tool_installed
 
 if TYPE_CHECKING:
     from .window import Window
@@ -24,6 +24,13 @@ class SettingsDialog(compat.PreferencesDialog):
         self.connect("closed", lambda *_: self.save())
 
         general = Adw.PreferencesPage(title="General", icon_name="preferences-system-symbolic")
+        look = Adw.PreferencesGroup(title="Appearance")
+        self.theme = Adw.ComboRow(title="Theme", subtitle="Midnight is pure black, easy on OLED screens",
+                                  model=Gtk.StringList.new([label for _k, label in THEMES]))
+        self.theme.set_selected(next((i for i, (k, _l) in enumerate(THEMES) if k == s.theme), 0))
+        self.theme.connect("notify::selected", self.on_theme)  # applies at once; saved with the rest on close
+        look.add(self.theme)
+        general.add(look)
         g = Adw.PreferencesGroup(title="New games")
         self.games_row = Adw.ActionRow(title="Games folder", subtitle=esc(s.games_dir))
         pick = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Choose folder")
@@ -164,6 +171,10 @@ class SettingsDialog(compat.PreferencesDialog):
             rg.add(Adw.ActionRow(title="No backups yet"))
         bk.add(rg)
         self.add(bk)
+
+    def on_theme(self, *_) -> None:
+        self.win.settings.theme = THEMES[self.theme.get_selected()][0]
+        apply_theme(self.win.settings.theme)
 
     def add_search_row(self, folder: str) -> None:
         row = Adw.ActionRow(title=esc(folder))
