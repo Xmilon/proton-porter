@@ -8,9 +8,9 @@ at a game, an installer, an archive or a ROM. It applies the usual Proton fixes,
 Steam, and when a game won't start it reads the Proton log and tells you why.
 
 <p>
+<img src="docs/screenshots/library.png" width="32%" alt="Library">
+<img src="docs/screenshots/game.png" width="32%" alt="Game page">
 <img src="docs/screenshots/add.png" width="32%" alt="Add a game">
-<img src="docs/screenshots/settings.png" width="32%" alt="Settings">
-<img src="docs/screenshots/guide.png" width="32%" alt="Compatibility guide">
 </p>
 
 ## Features

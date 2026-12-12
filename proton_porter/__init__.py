@@ -1,3 +1,3 @@
 """Proton Porter: add Windows games to Steam with Proton, fixed up."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
