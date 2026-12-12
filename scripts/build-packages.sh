@@ -51,7 +51,7 @@ License: MIT
 URL: https://github.com/Xmilon/proton-porter
 Requires: python3 >= 3.10, python3-gobject, python3-vdf
 # Fedora ships the GObject bindings with gtk4/libadwaita; openSUSE packages them apart (typelib-1_0-*)
-Requires: gtk4, (libadwaita >= 1.4 or libadwaita-1-0 >= 1.4)
+Requires: (gtk4 or libgtk-4-1), (libadwaita >= 1.4 or libadwaita-1-0 >= 1.4)
 Requires: (typelib-1_0-Gtk-4_0 if libgtk-4-1), (typelib-1_0-Adw-1 if libadwaita-1-0)
 Recommends: protontricks, p7zip
 %global debug_package %{nil}
