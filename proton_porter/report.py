@@ -19,7 +19,9 @@ NOTE = "\n\n[Text shortened to fit the link.]"
 
 def scrub(text: str) -> str:
     """Keep the home folder and the user name out of anything that leaves the app."""
-    text = text.replace(str(Path.home()), "~")
+    home = str(Path.home())
+    if len(home) > 1:  # a home of "/" would turn every path into "~"
+        text = text.replace(home, "~")
     try:
         user = getpass.getuser()
     except (KeyError, OSError):
