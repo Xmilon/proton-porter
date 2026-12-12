@@ -1,8 +1,11 @@
-# Proton Porter
+# Proton Porter: Windows games, repacks and emulator ROMs in Steam on Linux
 
-Add a Windows game you already have on disk to Steam on Linux, with the Proton
-fixes already applied. When it doesn't start, Proton Porter finds out why and
-tries the fixes for you.
+Add Windows games, FitGirl / DODI repacks, SteamRIP-style archives and emulator ROMs to Steam as
+non-Steam shortcuts, with Proton already set up.
+
+Proton Porter is a GTK4 / libadwaita app (Python, with an optional small Rust log scanner). Point it
+at a game, an installer, an archive or a ROM. It applies the usual Proton fixes, adds the entry to
+Steam, and when a game won't start it reads the Proton log and tells you why.
 
 <p>
 <img src="docs/screenshots/add.png" width="32%" alt="Add a game">
@@ -10,63 +13,45 @@ tries the fixes for you.
 <img src="docs/screenshots/guide.png" width="32%" alt="Compatibility guide">
 </p>
 
-## What it does
+## Features
 
-Pick the game's `.exe` and Proton Porter:
+**Add games**
+- Pick a game's `.exe`, scan a folder of games, or install from an archive (`.zip`, `.rar`, `.7z`,
+  `.tar.*`) or a compressed installer / repack. Files are checked against the archive's listing or
+  the installer's MD5 list, and the installer runs under Proton or the system's Wine.
+- Adds a Steam entry: Proton version, icon from the `.exe`, a collection (default **Linux**),
+  optional artwork from SteamGridDB. Adding the same game again updates the entry.
+- Optionally moves the game folder to your games folder (copy, check, then delete the original).
+- Emulator games: drop a ROM or disc image, or scan a folder. Each becomes a Steam entry that
+  starts it in a native emulator, in a collection per system. Emulator bundles shipped with a game
+  are recognised too.
 
-- **Finds loader DLLs** next to the game (`winmm.dll`, `version.dll`, `dinput8.dll`, `dxgi.dll`...,
-  as used by mod loaders, ASI loaders, ReShade and similar). Wine ignores these unless told
-  otherwise, so it sets `WINEDLLOVERRIDES` for them.
-- **Fixes `.bat` launchers** that end in `pause` + `taskkill` (they close the game at once under
-  Proton) by writing a `-linux.bat` copy without those lines.
-- **Warns about incomplete folders**: a DLL the `.exe` needs that is neither next to it nor part of
-  Proton (say `UnityPlayer.dll`).
-- **Adds it to Steam** as a non-Steam game: Proton version, icon from the `.exe`, a collection
-  (default **Linux**), optional artwork from SteamGridDB. Adding the same game again updates the
-  entry.
-- **Can move the game folder** to your games folder (copies, checks the copy, then deletes the
-  original; never a folder that is still being extracted).
-- **Imports old saves** from folders you point it at (Documents, a Windows backup, Unity's
-  `AppData/LocalLow`) into the game's Proton prefix, without starting the game.
-- **Tells you what else to expect**: engine, 32/64-bit, anti-cheat, .NET/XNA, Visual C++
-  redistributables, with the `protontricks` command to run if needed.
+**Proton fixes**
+- Finds loader DLLs next to the game (`winmm.dll`, `version.dll`, `dinput8.dll`, `dxgi.dll`...;
+  mod loaders, ASI loaders, ReShade) and sets `WINEDLLOVERRIDES` for them.
+- Writes a `-linux.bat` copy of launchers that end in `pause` + `taskkill`.
+- Warns about incomplete folders (a needed DLL that is missing) and says what else to expect:
+  engine, 32/64-bit, anti-cheat, .NET/XNA, Visual C++ redistributables, with the `protontricks`
+  command to run.
+- Recognises known mods and loaders ([`known_mods.json`](proton_porter/data/known_mods.json)).
+- Imports old saves (Documents, a Windows backup, Unity's `AppData/LocalLow`) into the game's
+  Proton prefix.
 
-Also:
-
-- **Install from an archive** (`.zip`, `.rar`, `.7z`, `.tar.*`): extracts, checks every file against
-  the archive's listing (size and CRC), then opens the Add form. Links inside archives are refused.
-- **Install a compressed installer**: checks the data files against the installer's MD5 list, runs the
-  installer under Proton or the system's Wine with the install folder preset, then opens the Add form.
-- **Scan folder**: lists every sub-folder that holds a game, picks the right `.exe`, and adds the
-  ticked ones in one go.
-- **Library**: every non-Steam game in your Steam library. Per game:
-  - **Play**, with a Proton log kept if the game crashes.
-  - **Fix it**: tests the game, applies the fixes its log points to (protontricks components,
-    WineD3D), then tries other Proton versions, a fresh prefix and the system's Wine. Keeps the
-    first setup that works.
-  - **Test & diagnose**, **Latest log** (names the crashed module, a missing DLL, an error box or
-    the game's own crash log), and **Log Steam launches** for games that only crash from Steam.
-  - Choose what it **runs with**: any Proton, the system's Wine, or none (native Linux games).
-  - A **launcher entry** with its own icon, and **Uninstall** (runs the game's uninstaller or moves
-    the folder to the Trash; never deletes for good).
-- **Emulator bundles** (Switch, GameCube/Wii, PS2/PS3 and similar emulators shipped with a game)
-  are recognised, and the emulator can be added as a second Steam entry. Under Proton they get GameMode by default.
-- **Game files (ROMs, disc images)**: drop one in the Add tab, or scan a folder of them; each becomes a
-  Steam entry that starts it in a native emulator (installed one found; Flathub install offered on click),
-  named from the file, in a collection per system. CLI: `add-rom`, `scan-roms`. Nothing is downloaded for you.
-  Adding a game file also shows a short hint for the controller layout in Steam.
-- **Known mods and loaders**: games that ship a Steam emulator or a loader DLL, and mod frameworks
-  (BepInEx, MelonLoader, script extenders, ASI loaders, ReShade), are recognised with the settings
-  each needs ([`known_mods.json`](proton_porter/data/known_mods.json)).
-- **Compatibility guide** (menu): what works under Proton and what doesn't
-  ([`guide.md`](proton_porter/data/guide.md)).
-- **Settings**: games folder, Proton version, collection, launch switches, extra save folders,
-  SteamGridDB key, test workspace (Hyprland with hypruse only), backups with a Restore button.
-- **Updates**: checks GitHub for a newer version and installs it.
+**Fix and play**
+- **Library** of your non-Steam games as a cover grid, with **Play** (the Proton log is kept if the
+  game crashes).
+- **Fix it**: tests the game, applies what its log points to, then tries other Proton versions, a
+  fresh prefix and the system's Wine. Keeps the first setup that works.
+- **Test & diagnose** and **Latest log** name the crashed module, a missing DLL or an error box.
+- Per game: runner (any Proton, system Wine, native), launcher entry, **Uninstall** (moves the
+  folder to the Trash).
+- Per-game shader cache and shader compiling before Play, DX11 mode for Unreal games
+  (see [below](#shader-compiling-and-stutter)).
+- A [compatibility guide](proton_porter/data/guide.md) in the menu, and update checks.
 
 Steam rewrites its settings from memory, so Proton Porter closes Steam for a moment and reopens it.
-It backs up `shortcuts.vdf`, `config.vdf` and the collections file to
-`~/.local/state/proton-porter/backups/<date>` first.
+It first backs up `shortcuts.vdf`, `config.vdf` and the collections file to
+`~/.local/state/proton-porter/backups/<date>`; Settings has a Restore button.
 
 ## Install
 
@@ -80,7 +65,8 @@ Download from the [latest release](https://github.com/Xmilon/proton-porter/relea
 | Arch, Manjaro, CachyOS | `PKGBUILD` in the tarball | `makepkg -si` |
 | Anything else | `proton-porter-<version>.tar.gz` | see below |
 
-Each package is installed and started on its distro in CI before a release goes out.
+Each package is installed and started on its distro in CI before a release goes out. There is also
+a single-file `proton-porter.pyz`.
 
 ```sh
 tar xf proton-porter-<version>.tar.gz
@@ -88,29 +74,22 @@ cd proton-porter-<version>
 ./install.sh            # asks before installing missing packages
 ```
 
-`install.sh` works with `pacman` (Arch), `apt` (Debian, Ubuntu), `dnf` (Fedora) and `zypper`
-(openSUSE). The window needs **libadwaita 1.4 or newer** (Ubuntu 24.04, Fedora 39, Debian 13 or
-later); the command line works without it. Python 3.10 or newer.
+`install.sh` works with `pacman`, `apt`, `dnf` and `zypper`. The window needs **libadwaita 1.4 or
+newer** (Ubuntu 24.04, Fedora 39, Debian 13 or later); the command line works without it. Python
+3.10 or newer. `./install.sh --remove` uninstalls it. It shows up as **Proton Porter** in the app
+launcher.
 
-The installer, tests, command line and window were checked on Ubuntu 24.04, Debian 13, Fedora 41 and
-openSUSE Tumbleweed in containers without Steam. Day-to-day use is on Arch with real games.
+Tested in containers without Steam on Ubuntu 24.04, Debian 13, Fedora 41 and openSUSE Tumbleweed.
+Day-to-day use is on Arch with real games.
 
-It shows up as **Proton Porter** in the app launcher. `./install.sh --remove` uninstalls it. There is
-also a `PKGBUILD` (`makepkg -si`) and a single-file `proton-porter.pyz`.
-
-### Other ways to install
-
-- `pip install .` from a checkout: puts `proton-porter` on your PATH. Needs system PyGObject, GTK4 and
-  libadwaita for the window (pip cannot install those); the command line only needs `vdf`.
-- Steam Deck / SteamOS: the root is read-only, so system packages cannot be added. The command line
-  should work with `pip install --user .` if `vdf` installs; the window needs libadwaita, which desktop
-  mode may lack. Not tested.
+**Other ways**
+- `pip install .` from a checkout puts `proton-porter` on your PATH. The window needs system
+  PyGObject, GTK4 and libadwaita (pip can't install those); the command line only needs `vdf`.
+- Steam Deck / SteamOS: the root is read-only. The command line should work with
+  `pip install --user .`; the window needs libadwaita, which desktop mode may lack. Not tested.
 - Steam installed as Flatpak or Snap is found automatically and restarted with its own command.
 
-Testing a game: on Hyprland with `hypruse` installed, tests open on a separate workspace; elsewhere
-they open on the current screen.
-
-## Use
+## Usage
 
 Open it, then **Choose .exe...** (or drag the `.exe` onto the window). Check what it found, change
 anything you want, and press **Add to Steam**. **Preview** shows exactly what will be written.
@@ -132,61 +111,53 @@ proton-porter launcher "Some Game" on  # entry in the app launcher
 proton-porter uninstall "Some Game"    # shows the plan; --yes to do it
 proton-porter protons                  # Proton versions (and other runners)
 proton-porter scan ~/Games
+proton-porter add-rom / scan-roms      # emulator games
 proton-porter list                     # non-Steam games in the library
 proton-porter update --check
 ```
 
 `add` options: `--name`, `--proton <internal name>` (also `system-wine` or `native`), `--dll NAME` /
 `--no-dll NAME`, `--search DIR` (another place to look for saves), `--no-saves`, `--no-restart`,
-`--mangohud`, `--gamemode`, `--log`, `--artwork`, `--with-emulator`. Run `proton-porter --help` for the
-rest (`mods`, `diagnose`, `retry`, `steam-log`, `install-proton`).
+`--mangohud`, `--gamemode`, `--log`, `--artwork`, `--with-emulator`. Run `proton-porter --help` for
+the rest (`mods`, `diagnose`, `retry`, `steam-log`, `install-proton`).
+
+Launch arguments: Steam can't combine `VAR=... %command%` with arguments after `%command%` for
+non-Steam games, so when both are needed the arguments go in a small `<game>-linux.bat` next to the
+`.exe`.
+
+Testing a game: on Hyprland with `hypruse` installed, tests open on a separate workspace;
+elsewhere they open on the current screen.
 
 ## Shader compiling and stutter
 
-- **Why the first run stutters:** your graphics driver turns each of a game's shaders into GPU code the first time
-  the game needs it. Until that is done once, the game hitches whenever it meets a new one.
-- **Compiling before Play:** Steam records which shaders a non-Steam game uses when you start it from Steam
-  (`steamapps/shadercache/<appid>/fozpipelinesv6`; the debug setting "Record shaders on Play" turns that recorder on for Play too), but it only compiles them ahead of time for games bought on
-  Steam. Proton Porter does it after you press Play, when there is something new to compile: a small window shows the
-  progress, with **Skip** (start now) and **In background** (close the window; the game starts when it's done).
-- **A cache per game, never cleared:** Play, Test and Fix it give each game its own shader cache of up to 10 GB in
-  `steamapps/shadercache/<appid>`, the folder Steam uses too. The shared driver caches are smaller and throw old
-  shaders away, so a big game had to compile them again on every start.
-- **Only new shaders:** shaders already in that cache take almost no time. After a driver update every shader has to
-  be compiled again, and Proton Porter offers to do that on the next Play.
-- **DX11 mode for Unreal Engine games:** many Unreal games run in DirectX 12 by default and compile shaders while you
-  play. If the game also has DirectX 11 built in, its settings show **DX11 mode**, which starts it with `-dx11`; DXVK
-  then prepares shaders as they load, with much less stutter. Turn it off if the game won't start.
-- **Limits:** Valve's pre-built shaders exist only for games bought on Steam. How fast compiling goes depends on your
-  driver's compiler and CPU. The very first run of a game still stutters: a recording only helps the runs after it.
-  Each run adds a new recording file, which is why recording on Play is a debug setting, off by default.
+- **Why the first run stutters:** your graphics driver turns each shader into GPU code the first
+  time the game needs it. Until that is done once, the game hitches on every new one.
+- **Compiling before Play:** Steam records the shaders a non-Steam game uses when you start it from
+  Steam (`steamapps/shadercache/<appid>/fozpipelinesv6`), but only compiles them ahead of time for
+  games bought on Steam. Proton Porter does it after you press Play, when something is new. A small
+  window shows progress, with **Skip** (start now) and **In background** (the game starts when it's
+  done).
+- **A cache per game, never cleared:** Play, Test and Fix it give each game its own shader cache of
+  up to 10 GB in `steamapps/shadercache/<appid>`. The shared driver caches are smaller and drop old
+  shaders, so big games had to recompile on every start.
+- **Only new shaders:** shaders already cached take almost no time. After a driver update every
+  shader has to be compiled again, and Proton Porter offers to do that on the next Play.
+- **DX11 mode for Unreal Engine games:** many Unreal games default to DirectX 12 and compile shaders
+  while you play. If the game also has DirectX 11, its settings show **DX11 mode**, which starts it
+  with `-dx11`. Turn it off if the game won't start.
+- **Limits:** Valve's pre-built shaders exist only for games bought on Steam. Speed depends on your
+  driver and CPU. The very first run of a game still stutters. Recording shaders on Play is a debug
+  setting, off by default, because each run adds a recording file.
 
-## Notes
+## Troubleshooting and reporting problems
 
-- Launch arguments: Steam can't combine `VAR=... %command%` with arguments after `%command%` for
-  non-Steam games, so when both are needed the arguments go in a small `<game>-linux.bat` next to
-  the `.exe`.
-- Games with kernel anti-cheat that hasn't been enabled for Proton won't run online whatever you do.
-- Results vary by game and machine; the compatibility guide lists known problems.
-
-## Disclaimer
-
-Proton Porter is a tool for running Windows games **you are entitled to play** on Linux. It doesn't
-include, download or point to any game or copyrighted file. It can recognise modified game
-files, because people use mods and fan patches. That doesn't mean using such files is allowed where
-you live.
-
-**You are responsible for what you run with it and for following the law and each game's licence.**
-The author doesn't support piracy and isn't responsible for how the software is used. As the
-[MIT licence](LICENSE) says, it comes as is, without any warranty. That includes changes it makes to
-Steam's files: it backs them up first, but keep your own backups too.
-
-Not affiliated with Valve, Steam, GOG, or any game, installer or tool named here. Names are used only to
-describe compatibility.
-
-## Made by
-
-[Xmilon](https://github.com/Xmilon).
+- Use **Fix it** or **Test & diagnose** on the game first, and check the compatibility guide.
+- Games with kernel anti-cheat that isn't enabled for Proton won't run online whatever you do.
+- Results vary by game and machine.
+- Something wrong in the app itself: use **Report a problem** in the app. It opens a new GitHub
+  issue in your browser. You can also
+  [open one by hand](https://github.com/Xmilon/proton-porter/issues/new). Errors are logged in
+  `~/.local/state/proton-porter/app.log`.
 
 ## Development
 
@@ -194,16 +165,39 @@ describe compatibility.
 python3 -m proton_porter              # run from the source tree
 python3 -m unittest discover tests    # tests use a fake Steam folder
 scripts/build-release.sh              # dist/*.tar.gz and dist/proton-porter.pyz
+ruff check proton_porter tests && mypy proton_porter
 ```
 
-`PROTON_PORTER_STEAM_ROOT=/some/copy` points it at a copy of a Steam folder; Steam
-is never closed or opened in that mode.
+`PROTON_PORTER_STEAM_ROOT=/some/copy` points it at a copy of a Steam folder; Steam is never closed
+or opened in that mode.
 
-The window code lives in `proton_porter/ui/` (one file per tab). Background work goes through
-`ui/jobs.py`; failures land in `~/.local/state/proton-porter/app.log` and in an error dialog with
-**Copy details**. CI (`.github/workflows/ci.yml`) runs ruff, mypy and the tests on Arch and Ubuntu, checks the Rust scanner against the Python one, and
-builds the release files for `v*` tags. Locally: `ruff check proton_porter tests` and `mypy proton_porter`.
+The window code is in `proton_porter/ui/` (one file per tab). Background work goes through
+`ui/jobs.py`; failures land in `app.log` and in an error dialog with **Copy details**. CI
+(`.github/workflows/ci.yml`) runs ruff, mypy and the tests on Arch and Ubuntu, checks the Rust
+scanner against the Python one, and builds the release files for `v*` tags.
 
-Optional Rust log scanner (`native/`, about 20x faster on big Proton logs; `install.sh` builds it when `cargo` is
-there): `cd native && cargo build --release && cp target/release/lib_logscan.so ../proton_porter/_logscan.abi3.so`.
+Optional Rust log scanner (`native/`, about 20x faster on big Proton logs; `install.sh` builds it
+when `cargo` is there):
+
+```sh
+cd native && cargo build --release && cp target/release/lib_logscan.so ../proton_porter/_logscan.abi3.so
+```
+
 Without it, `diagnose.scan_text` (pure Python) gives the same results.
+
+## Disclaimer
+
+Proton Porter is a tool. It doesn't include, download or point to any game, ROM or copyrighted
+file. What you add to it, and how you use it, is your decision, and you are responsible for
+following the law where you live and each game's licence. It can recognise modified game files
+because people use mods and fan patches; that doesn't mean using such files is allowed everywhere.
+
+The software comes as is, without warranty, as the [MIT licence](LICENSE) says. That includes its
+changes to Steam's files: it backs them up first, but keep your own backups too.
+
+Not affiliated with Valve, Steam, GOG, or any game, installer or tool named here. Names are used
+only to describe compatibility.
+
+## License and credits
+
+[MIT](LICENSE). Made by [Xmilon](https://github.com/Xmilon).
