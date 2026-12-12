@@ -21,10 +21,10 @@ class Welcome(Adw.Window):
         found = bool(win.users)
         steam_page = Adw.StatusPage(
             icon_name="object-select-symbolic" if found else "dialog-warning-symbolic",
-            title="Steam found" if found else "Steam not found",
+            title="Steam found" if found else "No Steam, no problem",
             description=(f"Using the Steam folder {esc(str(steam.steam_root()))} and the account that last logged in."
-                         if found else "Install Steam and log in once. You can still look around; "
-                         "adding games needs Steam."))
+                         if found else "Steam isn't needed. Games are added, played, tested and fixed from "
+                         "Proton Porter. Install Steam later if you want games in its library."))
         self.games_row = Adw.ActionRow(title="Games folder", subtitle=esc(s.games_dir), subtitle_selectable=True)
         pick = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
         pick.connect("clicked", self.pick_folder)

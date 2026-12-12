@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import time
 import sys
 from pathlib import Path
 
@@ -63,6 +62,7 @@ def _main(argv: list[str] | None = None) -> int:
     add.add_argument("--no-saves", action="store_true", help="don't copy detected saves")
     add.add_argument("--search", action="append", type=Path, default=[],
                      help="extra folder to look for old saves in (a Windows backup or user folder)")
+    add.add_argument("--no-steam", action="store_true", help="keep it in Proton Porter's list only (no Steam sync)")
     add.add_argument("--no-restart", action="store_true", help="leave Steam closed afterwards")
     add.add_argument("--mangohud", action="store_true")
     add.add_argument("--gamemode", action="store_true")
@@ -121,7 +121,11 @@ def _main(argv: list[str] | None = None) -> int:
     lg.add_argument("game", help="name or appid")
 
     pl = sub.add_parser("play", help="run a library game with a Proton log; the log is kept if it crashes")
-    pl.add_argument("game", help="name or appid")
+    pl.add_argument("game", help="name or id")
+    ru = sub.add_parser("run", help="start a library game (what its Steam entry and app-launcher entry run)")
+    ru.add_argument("game", help="id or name")
+    sy = sub.add_parser("sync", help="mirror the library in Steam: add the games switched on, remove the ones off")
+    sy.add_argument("game", nargs="?", help="only this game (id or name)")
 
     rp = sub.add_parser("install-repack", help="install a compressed game installer folder (checks its MD5 list, runs its setup)")
     rp.add_argument("folder", type=Path)
@@ -168,7 +172,7 @@ def _main(argv: list[str] | None = None) -> int:
         for e in library.entries():
             print(f"{e.appid:<11} {e.name:30} {e.tool or '-':20} {e.exe}")
         return 0
-    if a.cmd in ("mods", "diagnose", "test", "retry", "install-archive", "install-proton", "update", "play", "logs", "install-repack", "uninstall", "set-runner", "fix", "launcher", "steam-log"):
+    if a.cmd in ("mods", "diagnose", "test", "retry", "install-archive", "install-proton", "update", "play", "run", "sync", "logs", "install-repack", "uninstall", "set-runner", "fix", "launcher", "steam-log"):
         return _extra(a)
     if a.cmd == "protons":
         from . import runners
@@ -204,14 +208,10 @@ def _main(argv: list[str] | None = None) -> int:
     if tool is None:
         print("No Proton found. Install one from Steam (Library > Tools) first.", file=sys.stderr)
         return 1
-    users = steam.users()
-    if not users:
-        print("No Steam user found. Log in to Steam once first.", file=sys.stderr)
-        return 1
     from . import emulators
     # emulator bundle under Proton
     preset_gm = info.emulator is not None and not info.native and not runners.is_pseudo(tool) and emulators.proton_preset()
-    c = Choices(name=a.name or info.name, proton=tool, user=users[0], move_to=a.move_to,
+    c = Choices(name=a.name or info.name, proton=tool, in_steam=not a.no_steam, move_to=a.move_to,
                 args=a.args, extra_env=parse_env(a.env), collection=a.collection,
                 saves=[] if a.no_saves else info.saves, restart_steam=not a.no_restart,
                 mangohud=a.mangohud, gamemode=a.gamemode or preset_gm, proton_log=a.log,
@@ -263,10 +263,6 @@ def _native_job(a, info, c, jobs) -> list[str]:
 
 def _roms(a) -> int:
     from . import emulators
-    users = steam.users()
-    if not users:
-        print("No Steam user found. Log in to Steam once first.", file=sys.stderr)
-        return 1
     key = Settings.load().steamgriddb_key
     jobs = []
     if a.cmd == "add-rom":
@@ -288,7 +284,7 @@ def _roms(a) -> int:
                       file=sys.stderr)
             return 1
         entry, native = found[0]
-        jobs.append(emulators.rom_job(a.file, entry, native, users[0], a.name or "", a.collection or "",
+        jobs.append(emulators.rom_job(a.file, entry, native, None, a.name or "", a.collection or "",
                                       "" if a.no_artwork else key))
         print(f"{jobs[0].choices.name}: {entry['name']}")
         print(f"Controller: {emulators.controller_hint(entry)}")
@@ -297,7 +293,7 @@ def _roms(a) -> int:
             tag = f"[x] {e['id']}" if native else f"[ ] needs {e['id']}"
             print(f"{e['system']:14} {emulators.clean_name(rom):36} {tag:24} {rom}")
             if native and a.add:
-                jobs.append(emulators.rom_job(rom, e, native, users[0], artwork_key=key))
+                jobs.append(emulators.rom_job(rom, e, native, None, artwork_key=key))
         if not a.add:
             return 0
     if not jobs:
@@ -386,10 +382,6 @@ def _extra(a) -> int:
                     return 1
                 return main(["add", str(exe)])
             return 0
-        users = steam.users()
-        if not users:
-            print("No Steam user found. Log in to Steam once first.", file=sys.stderr)
-            return 1
         if a.cmd == "diagnose":
             target = Path(a.target)
             appid: int | str = "<appid>"
@@ -402,6 +394,14 @@ def _extra(a) -> int:
             print(f"Log: {target}")
             for line in diagnose.parse_file(target, appid).summary():
                 print(f"  {line}")
+            return 0
+        if a.cmd == "sync":
+            from .apply import sync_to_steam
+            games = [runner.find_entry(a.game)] if a.game else [e for e in library.entries() if e.in_steam and not e.synced]
+            done, backup = sync_to_steam(games, _progress, s.keep_backups, s.reopen_steam)
+            for e, r in zip(games, done):
+                print(f"{e.name}: {'synced' if not isinstance(r, Exception) else f'failed ({r})'}")
+            print(f"Backup: {backup}")
             return 0
         entry = runner.find_entry(a.game)
         from . import runners
@@ -418,7 +418,7 @@ def _extra(a) -> int:
             return 0 if r.survived else 2
         if a.cmd == "fix":
             from . import doctor
-            rep = doctor.fix_it(entry, users[0], workspace, seconds, _progress)
+            rep = doctor.fix_it(entry, workspace, seconds, _progress)
             print("\n".join(rep.lines()))
             return 0 if rep.fixed else 2
         if a.cmd == "launcher":
@@ -430,15 +430,7 @@ def _extra(a) -> int:
             return 0
         if a.cmd == "steam-log":
             opts = runner.with_steam_logging(entry.launch_options, entry.appid, a.state == "on")
-            was = steam.steam_running()
-            if was:
-                steam.close_steam()
-            try:
-                steam.backup(users[0], time.strftime("%Y%m%d-%H%M%S"))
-                steam.set_launch_options(users[0], entry.appid, opts)
-            finally:
-                if was:
-                    steam.open_steam()
+            library.update(entry, launch_options=opts)
             print(f"Launch options: {opts or '(none)'}")
             return 0
         if a.cmd == "set-runner":
@@ -447,15 +439,7 @@ def _extra(a) -> int:
                 print(f"Unknown runner “{a.runner}”. Have: {', '.join(t.internal for t in tools)}", file=sys.stderr)
                 return 1
             from .apply import switch_runner
-            was = steam.steam_running()
-            if was:
-                steam.close_steam()
-            try:
-                steam.backup(users[0], time.strftime("%Y%m%d-%H%M%S"))
-                switch_runner(users[0], entry, tool)
-            finally:
-                if was:
-                    steam.open_steam()
+            switch_runner(entry, tool)
             print(f"{entry.name} now runs with {tool.display}.")
             return 0
         if a.cmd == "uninstall":
@@ -469,22 +453,17 @@ def _extra(a) -> int:
             tool = next((t for t in tools if t.internal == entry.tool), None) or steam.default_proton(tools)
             for n in uninstall.execute(plan, tool, a.remove_prefix, _progress):
                 print(n)
-            was = steam.steam_running()
-            if was:
-                steam.close_steam()
-            try:
-                steam.backup(users[0], time.strftime("%Y%m%d-%H%M%S"))
-                steam.remove_shortcut(users[0], entry.appid)
-            finally:
-                if was:
-                    steam.open_steam()
-            print("Removed from Steam.")
+            library.remove(entry.appid)
+            if entry.steam_appid is not None:
+                from .apply import unsync_from_steam
+                unsync_from_steam([entry], _progress, s.keep_backups, s.reopen_steam)
+            print("Removed from the library.")
             return 0
         if a.cmd == "logs":
             text, _folder = runner.latest_report(entry)
             print(text)
             return 0
-        if a.cmd == "play":
+        if a.cmd in ("play", "run"):
             r = runner.play(runner.spec_for(entry, tools))
             if r.survived:
                 print("Closed normally.")
@@ -494,7 +473,7 @@ def _extra(a) -> int:
                 print(f"  {line}")
             return 2
         if a.cmd == "retry":
-            rep = retry.retry(entry, users[0], tools, workspace, seconds, a.limit, not a.no_keep, _progress)
+            rep = retry.retry(entry, tools, workspace, seconds, a.limit, not a.no_keep, _progress)
             for att in rep.attempts:
                 r = att.result
                 print(f"{'OK  ' if r.survived else 'FAIL'} {r.line()}" + (" (fresh prefix)" if att.fresh_prefix else ""))
@@ -504,9 +483,9 @@ def _extra(a) -> int:
             for n in rep.notes:
                 print(n)
             if rep.winner:
-                print(f"Winner: {rep.winner.proton.display}" + (" (saved to Steam)" if rep.kept else " (not saved)"))
+                print(f"Winner: {rep.winner.proton.display}" + (" (saved)" if rep.kept else " (not saved)"))
             return 0 if rep.winner else 2
-    except (archive.ArchiveError, LookupError, RuntimeError, FileNotFoundError) as error:
+    except (archive.ArchiveError, LookupError, RuntimeError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     return 0

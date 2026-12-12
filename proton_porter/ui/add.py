@@ -19,7 +19,7 @@ class AddTab:
     def welcome_page(self) -> Gtk.Widget:
         page = Adw.StatusPage(icon_name=APP_ID, title="Add a Windows game",
                               description="Pick what you have, or drop it anywhere in this window. "
-                                          "Proton Porter works out the fixes and adds it to Steam.")
+                                          "Proton Porter works out the fixes and adds it to your library.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         choices = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         choices.add_css_class("boxed-list")
@@ -90,7 +90,7 @@ class AddTab:
             or next((t for t in self.protons if t.internal == self.settings.proton), None) \
             or steam.default_proton(self.protons)
         if tool is None:
-            self.error("No Proton found", "Install Proton from Steam first.")
+            self.error("No Proton found", "Install Proton-GE, or Proton from Steam, first.")
             return
 
         def go():
@@ -216,10 +216,10 @@ class AddTab:
             alt.connect("notify::selected",
                         lambda r, _p: r.get_selected() and self.load(a.other_exes[r.get_selected() - 1]))
             g.add(alt)
-        self.name_row = Adw.EntryRow(title="Name in Steam", text=a.name)
+        self.name_row = Adw.EntryRow(title="Name", text=a.name)
         g.add(self.name_row)
         if any(e.exe == a.exe for e in library.entries()):
-            g.add(Adw.ActionRow(title="Already in Steam", subtitle="Adding it again updates the existing entry."))
+            g.add(Adw.ActionRow(title="Already in your library", subtitle="Adding it again updates the existing entry."))
         page.add(g)
 
         if a.warnings or a.notes:
@@ -239,7 +239,7 @@ class AddTab:
 
         # Everything below is optional: hidden behind "Advanced options" (the defaults come from Settings).
         adv_toggle = Adw.SwitchRow(title="Advanced options",
-                                   subtitle="Folder, Proton, loader DLLs, saves, Steam collection and artwork")
+                                   subtitle="Folder, Proton, loader DLLs, saves, collection and artwork")
         adv_group = Adw.PreferencesGroup()
         adv_group.add(adv_toggle)
         page.add(adv_group)
@@ -326,8 +326,12 @@ class AddTab:
         page.add(sv)
         advanced.append(sv)
 
-        st = Adw.PreferencesGroup(title="Steam")
-        self.collection_row = Adw.EntryRow(title="Collection", text=s.collection)
+        st = Adw.PreferencesGroup(title="Library")
+        steam_ok = library.steam_ready()
+        self.in_steam_row = Adw.SwitchRow(title="In the Steam library", active=steam_ok, visible=steam_ok,
+                                          subtitle="Steam starts it through Proton Porter. Steam closes for a moment")
+        st.add(self.in_steam_row)
+        self.collection_row = Adw.EntryRow(title="Steam collection", text=s.collection, visible=steam_ok)
         st.add(self.collection_row)
         has_key = bool(s.steamgriddb_key)
         self.art_row = Adw.SwitchRow(title="Artwork from SteamGridDB",
@@ -344,7 +348,7 @@ class AddTab:
         prev = Gtk.Button(label="Preview")
         prev.connect("clicked", self.on_preview)
         bar.pack_start(prev)
-        add = Gtk.Button(label="Add to Steam")
+        add = Gtk.Button(label="Add game")
         add.add_css_class("suggested-action")
         add.connect("clicked", self.on_add)
         bar.pack_end(add)
@@ -440,13 +444,13 @@ class AddTab:
         name = self.name_row.get_text().strip()
         if not name:
             raise ValueError("The game needs a name.")
-        if not self.runners or not self.user:
-            raise ValueError("Steam or Proton isn't set up.")
+        if not self.runners:
+            raise ValueError("No Proton found.")
         s = self.settings
         c = Choices(
             name=name,
             proton=self.runners[self.proton_row.get_selected()],
-            user=self.user,
+            in_steam=self.in_steam_row.get_active(),
             move_to=Path(s.games_dir) if self.move_row.get_active() else None,
             args=self.args_row.get_text(),
             extra_env=parse_env(self.env_row.get_text()),

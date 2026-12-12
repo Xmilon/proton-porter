@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -66,6 +67,14 @@ def steam_games() -> list[LibraryEntry]:
         return []
 
 
+def steam_ready() -> bool:
+    """Steam is installed and has an account, so games can be synced to it."""
+    try:
+        return bool(steam.users())
+    except (OSError, SyntaxError, ValueError):
+        return False
+
+
 def entries() -> list[LibraryEntry]:
     """Every game, by name. First start: the shortcuts already in Steam are copied into the list, and their
     prefixes, shader caches and art are left where they are. Shortcuts that exist only in Steam stay visible."""
@@ -98,9 +107,29 @@ def remove(appid: int) -> None:
         _write([e for e in _read() if e.appid != appid])
 
 
+def pending(e: LibraryEntry) -> bool:
+    """Steam doesn't match the list yet: wanted but not synced, or synced and no longer wanted."""
+    return (e.in_steam and not e.synced) or (not e.in_steam and e.steam_appid is not None)
+
+
+def played(appid: int) -> None:
+    """Remember when the game was started."""
+    mine = _read()
+    if any(e.appid == appid for e in mine):
+        _write([replace(e, last_played=time.time()) if e.appid == appid else e for e in mine])
+
+
 def prefix_of(appid: int) -> str:
     """Where this game's prefix was put, or "" for Steam's own folder."""
     return next((e.prefix for e in _read() if e.appid == appid), "")
+
+
+def steam_prefix(appid: int) -> bool:
+    """The game's prefix is in Steam's folder (protontricks only finds those)."""
+    try:
+        return steam.prefix_dir(appid).is_relative_to(steam.steam_root())
+    except FileNotFoundError:
+        return False
 
 
 def find(query: str) -> LibraryEntry:

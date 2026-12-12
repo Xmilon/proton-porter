@@ -129,6 +129,11 @@ class Proton:
     path: Path  # folder that holds the `proton` script
 
 
+def is_valve(tool: Proton) -> bool:
+    """One of Valve's own builds (steamapps/common/Proton*), which need the Steam Linux Runtime."""
+    return _valve_internal(tool.path.name) == tool.internal
+
+
 def _valve_internal(dirname: str) -> str | None:
     n = dirname.lower()
     if n == "proton - experimental":
@@ -145,10 +150,11 @@ def _valve_internal(dirname: str) -> str | None:
 
 def protons() -> list[Proton]:
     out: list[Proton] = []
+    own = [own_dir() / "compatibilitytools.d"]
     try:
-        own = [steam_root() / "compatibilitytools.d"]
-    except FileNotFoundError:  # no Steam yet: only system-wide tools
-        own = []
+        own.insert(0, steam_root() / "compatibilitytools.d")
+    except FileNotFoundError:  # no Steam: Proton Porter's own folder and system-wide tools
+        pass
     for base in (*own, Path("~/.steam/root/compatibilitytools.d").expanduser(),
                  Path("/usr/share/steam/compatibilitytools.d"), Path("/usr/local/share/steam/compatibilitytools.d")):
         if not base.is_dir():
@@ -251,6 +257,7 @@ class Shortcut:
     icon: str = ""
     allow_overlay: bool = True
     match_exe: bool = True  # False when many entries share one exe (emulators): match name and exe together
+    appid: int | None = None  # the id to give it (and find it by); None = Steam's usual one from exe and name
 
     @property
     def exe_field(self) -> str:
@@ -273,12 +280,16 @@ def write_shortcut(user: SteamUser, sc: Shortcut) -> tuple[int, bool]:
     path = user.config / "shortcuts.vdf"
     data = _bload(path) if path.exists() else {"shortcuts": {}}
     entries = data.setdefault("shortcuts", {})
-    appid = shortcut_appid(sc.exe_field, sc.name)
+    appid = sc.appid or shortcut_appid(sc.exe_field, sc.name)
     existing = None
     for entry in entries.values():
         same_exe = entry.get("Exe", entry.get("exe")) == sc.exe_field
         same_name = entry.get("AppName", entry.get("appname")) == sc.name
-        if (same_exe or same_name) if sc.match_exe else (same_exe and same_name):
+        if sc.appid:
+            hit = (int(entry.get("appid", 0)) & 0xFFFFFFFF) == sc.appid
+        else:
+            hit = (same_exe or same_name) if sc.match_exe else (same_exe and same_name)
+        if hit:
             existing = entry
             break
     fields = {
@@ -407,13 +418,18 @@ def reset_prefix(appid: int) -> None:
     shutil.rmtree(prefix_dir(appid), ignore_errors=True)
 
 
+def own_dir() -> Path:
+    """Proton Porter's data folder: its game list, prefixes of new games, shader caches, downloaded Protons."""
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "proton-porter"
+
+
 def client_root() -> Path:
     """What Proton gets as STEAM_COMPAT_CLIENT_INSTALL_PATH: Steam's folder, or a stand-in when Steam isn't installed
     (Proton-GE accepts any folder)."""
     try:
         return steam_root()
     except FileNotFoundError:
-        d = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "proton-porter/client"
+        d = own_dir() / "client"
         d.mkdir(parents=True, exist_ok=True)
         return d
 

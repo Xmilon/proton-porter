@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import knowledge, steam
+from . import knowledge, library, steam
 from .runner import Progress, RunResult, RunSpec, run_test
 
 
@@ -22,7 +22,7 @@ class Attempt:
 class RetryReport:
     attempts: list[Attempt] = field(default_factory=list)
     winner: Attempt | None = None
-    kept: bool = False  # the winning setup was written to Steam
+    kept: bool = False  # the winning setup was saved in the game list
     notes: list[str] = field(default_factory=list)
 
 
@@ -62,15 +62,13 @@ def swap_in_prefix(appid: int, trial: Path, stamp: str) -> Path | None:
     return old
 
 
-def retry(entry: steam.LibraryEntry, user: steam.SteamUser, tools: list[steam.Proton], workspace: int,
+def retry(entry: steam.LibraryEntry, tools: list[steam.Proton], workspace: int | None,
           seconds: float = 60, limit: int = 6, keep: bool = True, progress: Progress = lambda *_: None,
           runner=run_test) -> RetryReport:
-    """Run attempts until one survives `seconds`. With keep=True the winner is saved:
-    Steam is closed, the Proton choice (and prefix) is switched, Steam is reopened.
+    """Run attempts until one survives `seconds`. With keep=True the winner is saved in the game list:
+    the Proton choice (and prefix) is switched. Steam isn't touched.
     """
     report = RetryReport()
-    if steam.game_running():
-        raise RuntimeError("A Steam game is running. Close it first.")
     if not tools:
         raise RuntimeError("No Proton found")
     from . import runners
@@ -115,29 +113,18 @@ def retry(entry: steam.LibraryEntry, user: steam.SteamUser, tools: list[steam.Pr
         report.notes.append("No Proton version survived. The logs are in ~/.local/state/proton-porter/logs.")
         return report
     if keep:
-        _keep(entry, user, report, progress)
+        _keep(entry, report)
     return report
 
 
-def _keep(entry: steam.LibraryEntry, user: steam.SteamUser, report: RetryReport, progress: Progress) -> None:
+def _keep(entry: steam.LibraryEntry, report: RetryReport) -> None:
     win = report.winner
     assert win is not None
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    was_running = steam.steam_running()
-    if was_running:
-        progress("Closing Steam", None)
-        steam.close_steam()
-    try:
-        steam.backup(user, stamp)
-        if win.proton.internal != entry.tool:
-            from .apply import switch_runner
-            switch_runner(user, entry, win.proton)
-            report.notes.append(f"Now runs with {win.proton.display}.")
-        if win.fresh_prefix:
-            old = swap_in_prefix(entry.appid, fresh_prefix_path(entry.appid), stamp)
-            report.notes.append("Using a fresh prefix." + (f" The old one is kept at {old}." if old else ""))
-        report.kept = True
-    finally:
-        if was_running:
-            progress("Reopening Steam", None)
-            steam.open_steam()
+    if win.proton.internal != entry.tool:
+        library.update(entry, tool=win.proton.internal)
+        report.notes.append(f"Now runs with {win.proton.display}.")
+    if win.fresh_prefix:
+        old = swap_in_prefix(entry.appid, fresh_prefix_path(entry.appid), stamp)
+        report.notes.append("Using a fresh prefix." + (f" The old one is kept at {old}." if old else ""))
+    report.kept = True

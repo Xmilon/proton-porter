@@ -22,12 +22,15 @@ _OVERALL = re.compile(r"Overall (\d+) / (\d+)")
 
 
 def binary() -> Path | None:
-    p = steam.steam_root() / "ubuntu12_64/fossilize_replay"
+    try:
+        p = steam.steam_root() / "ubuntu12_64/fossilize_replay"
+    except FileNotFoundError:  # no Steam: nothing to compile with, skipped silently
+        return None
     return p if p.is_file() else None
 
 
 def recordings(appid: int) -> list[Path]:
-    folder = steam.steam_root() / "steamapps/shadercache" / str(appid) / "fozpipelinesv6"
+    folder = runner.shader_base(appid) / "fozpipelinesv6"
     return sorted(p for p in folder.rglob("*.foz") if "whitelist" not in p.name and p.stat().st_size > 1024) \
         if folder.is_dir() else []
 

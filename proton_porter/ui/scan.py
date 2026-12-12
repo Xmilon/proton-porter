@@ -68,7 +68,7 @@ class ScanTab:
             if a.saves:
                 bits.append(f"{len(a.saves)} save folder(s)")
             if already:
-                bits.insert(0, "already in Steam")
+                bits.insert(0, "already in your library")
             row = Adw.SwitchRow(title=esc(a.name), subtitle=esc("  ·  ".join(bits)),
                                 subtitle_lines=2, active=likely and not already)
             details = Gtk.Button(icon_name="document-edit-symbolic", valign=Gtk.Align.CENTER,
@@ -102,8 +102,8 @@ class ScanTab:
         if not games and not roms:
             self.toast("Nothing selected")
             return
-        if not self.user or (games and not self.protons):
-            self.error("Not ready", "Steam or Proton isn't set up.")
+        if games and not self.protons:
+            self.error("Not ready", "No Proton found.")
             return
         s = self.settings
         chosen = next((t for t in self.runners if t.internal == s.proton), None) or steam.default_proton(self.protons)
@@ -111,7 +111,7 @@ class ScanTab:
         for a in games:
             inside = str(a.root.resolve()).startswith(str(Path(s.games_dir).resolve()) + "/")
             proton = runners.pseudo(runners.NATIVE) if a.native else chosen
-            c = Choices(name=a.name, proton=proton, user=self.user,
+            c = Choices(name=a.name, proton=proton,
                         move_to=Path(s.games_dir) if s.move_by_default and not inside else None,
                         extra_env=s.extra_env, collection=s.collection,
                         saves=a.saves if s.import_saves else [], overlay=s.overlay, restart_steam=s.reopen_steam,

@@ -76,10 +76,24 @@ def parse_launch_options(options: str) -> tuple[dict[str, str], list[str], list[
     return env, wrappers, after
 
 
+def shader_base(appid: int) -> Path:
+    """The game's shader cache folder: Steam's steamapps/shadercache/<appid> for games whose prefix is Steam's
+    (kept where it is), else Proton Porter's own folder."""
+    from . import library
+    own = library.prefix_of(appid)
+    try:
+        root = steam.steam_root()
+        if not own or Path(own).is_relative_to(root):
+            return root / "steamapps/shadercache" / str(appid)
+    except FileNotFoundError:
+        pass
+    return steam.own_dir() / "shadercache" / str(appid)
+
+
 def record_env(appid: int) -> dict[str, str]:
     """Turn on Steam's shader recorder (its Vulkan layer, installed with Steam), as Steam does for its own launches,
     so the next Play after a driver update can compile them first (precompile)."""
-    dump = steam.steam_root() / "steamapps/shadercache" / str(appid) / "fozpipelinesv6"
+    dump = shader_base(appid) / "fozpipelinesv6"
     dump.mkdir(parents=True, exist_ok=True)
     return {"ENABLE_VK_LAYER_VALVE_steam_fossilize_1": "1",
             "STEAM_FOSSILIZE_DUMP_PATH": str(dump / "steamapprun_pipeline_cache")}
@@ -89,7 +103,7 @@ def shader_env(appid: int) -> dict[str, str]:
     """Each game's own driver shader caches, where Steam keeps them (steamapps/shadercache/<appid>), big and never
     pruned: shared caches are capped (NVIDIA's at about 1 GB) and evict a big game's shaders, so it compiles them
     again on every start and stutters. Steam launches use the same folders, so both warm one cache."""
-    base = steam.steam_root() / "steamapps/shadercache" / str(appid)
+    base = shader_base(appid)
     (base / "nvidiav1").mkdir(parents=True, exist_ok=True)
     return {"__GL_SHADER_DISK_CACHE": "1", "__GL_SHADER_DISK_CACHE_PATH": str(base / "nvidiav1"),
             "__GL_SHADER_DISK_CACHE_SIZE": str(10 * 1024 ** 3), "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP": "1",
@@ -104,7 +118,7 @@ def build_command(spec: RunSpec, log_dir: Path, token: str) -> tuple[list[str], 
     env = {**shader_env(spec.appid), **record, **opt_env}  # the game's own launch options win
     env.update({
         "STEAM_COMPAT_DATA_PATH": str(prefix),
-        "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(steam.steam_root()),
+        "STEAM_COMPAT_CLIENT_INSTALL_PATH": str(steam.client_root()),
         "SteamGameId": str(spec.appid),
         "SteamAppId": str(spec.appid),
         "PROTON_LOG": "1",
@@ -125,6 +139,11 @@ def build_command(spec: RunSpec, log_dir: Path, token: str) -> tuple[list[str], 
             game = ["wine", *game]
         log = log_dir / f"steam-{spec.appid}.log"
         return ["sh", "-c", f'exec "$@" 2>>"{log}"', "sh", *cmd, *game], env
+    umu = shutil.which("umu-run")
+    if umu and steam.is_valve(spec.proton):  # Valve's builds need the Steam Runtime; umu brings it without Steam
+        env.update(PROTONPATH=str(spec.proton.path), WINEPREFIX=str(prefix / "pfx"), GAMEID=f"umu-{spec.appid}",
+                   STORE="none")
+        return [*cmd, umu, str(spec.exe), *args], env
     cmd += [str(spec.proton.path / "proton"), "run", str(spec.exe), *args]
     return cmd, env
 
@@ -296,7 +315,8 @@ def spec_for(entry: steam.LibraryEntry, tools: list[steam.Proton]) -> RunSpec:
         tool = steam.default_proton([t for t in tools if not runners.is_pseudo(t)])
     if tool is None:
         raise RuntimeError("No Proton found")
-    return RunSpec(entry.appid, entry.exe, entry.start_dir, tool, entry.launch_options)
+    return RunSpec(entry.appid, entry.exe, entry.start_dir, tool, entry.launch_options,
+                   Path(entry.prefix) if entry.prefix else None, dict(entry.extra_env))
 
 
 
@@ -373,6 +393,8 @@ def stop(token: str) -> None:
 def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20, token: str = "") -> RunResult:
     """Run the game until it ends, with a Proton log. The log is kept only if it crashed
     (non-zero exit, or a crash in the log); a clean exit deletes it. Blocks. Pass `token` to stop() it."""
+    from . import library
+    library.played(spec.appid)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     log_dir = state_dir() / "logs" / f"{spec.appid}-{stamp}-play"
     log_dir.mkdir(parents=True, exist_ok=True)

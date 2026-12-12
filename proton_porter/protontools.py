@@ -41,7 +41,10 @@ def install_proton(archive_path: Path, progress: archive.Progress = lambda *_: N
 
     Steam has to be restarted afterwards to list it.
     """
-    tools_dir = tools_dir or steam.steam_root() / "compatibilitytools.d"
+    try:
+        tools_dir = tools_dir or steam.steam_root() / "compatibilitytools.d"
+    except FileNotFoundError:  # no Steam: Proton Porter's own folder
+        tools_dir = steam.own_dir() / "compatibilitytools.d"
     tools_dir.mkdir(parents=True, exist_ok=True)
     stage = tools_dir / f".{Path(archive_path).name}.extracting"
     shutil.rmtree(stage, ignore_errors=True)

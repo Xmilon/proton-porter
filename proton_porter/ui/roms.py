@@ -32,7 +32,7 @@ class RomTab:
         s = self.settings
         page = Adw.PreferencesPage()
         g = Adw.PreferencesGroup(title="Game file", description=esc(rom))
-        name_row = Adw.EntryRow(title="Name in Steam", text=emulators.clean_name(rom))
+        name_row = Adw.EntryRow(title="Name", text=emulators.clean_name(rom))
         g.add(name_row)
         emu_row = Adw.ComboRow(title="Emulator", subtitle="Starts the game file directly, without its own window")
         emu_row.set_model(Gtk.StringList.new([f"{e['name']}: {'installed' if n else 'not installed'}" for e, n in found]))
@@ -59,7 +59,7 @@ class RomTab:
         inst, update_install = self.install_group(current, lambda: self.load_rom(rom))
         page.add(inst)
 
-        add = Gtk.Button(label="Add to Steam")
+        add = Gtk.Button(label="Add game")
         add.add_css_class("suggested-action")
 
         def refresh(*_):
@@ -71,8 +71,8 @@ class RomTab:
 
         def on_add(*_):
             e, native = current()
-            if not self.user or native is None:
-                self.error("Not ready", "Steam isn't set up, or the emulator isn't installed.")
+            if native is None:
+                self.error("Not ready", "The emulator isn't installed.")
                 return
             try:
                 job = emulators.rom_job(rom, e, native, self.user, name_row.get_text(), coll_row.get_text(),

@@ -1,12 +1,13 @@
 """Per-game entries in the desktop's app launcher, with the game's own icon.
 
-Each entry starts the game through Steam (steam://rungameid/...), so Proton,
-launch options and the overlay apply exactly as in Steam.
+Each entry runs `proton-porter run <id>`, so the game starts without Steam and
+with the Proton, launch options and variables saved in Proton Porter's list.
 """
 
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,14 +44,15 @@ def _clean(text: str) -> str:
 
 
 def add(e: steam.LibraryEntry) -> Path:
+    from .apply import run_command
     path = entry_path(e.appid)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={_clean(e.name)}\n"
-        "Comment=Runs through Steam (added by Proton Porter)\n"
-        f"Exec=steam steam://rungameid/{steam.rungameid(e.appid)}\n"
+        "Comment=Started by Proton Porter\n"
+        f"Exec={shlex.join(run_command(e.appid))}\n"
         f"Icon={_icon_for(e)}\n"
         "Terminal=false\n"
         "Categories=Game;\n"

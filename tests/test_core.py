@@ -121,8 +121,19 @@ class Sandbox(unittest.TestCase):
         r = apply(a, overrides_string(a.dlls), c)
         self.assertEqual(r.moved_to, self.tmp / "Games/My Game")
         self.assertFalse((self.tmp / "Old/My Game").exists())
-        self.assertEqual(r.exe.name, "MyGame-Win64-Shipping-linux.bat")
-        self.assertEqual(r.launch_options, 'WINEDLLOVERRIDES="winmm=n,b" %command%')
+        self.assertEqual(r.exe.name, "MyGame-Win64-Shipping.exe")
+        self.assertEqual(r.launch_options, 'WINEDLLOVERRIDES="winmm=n,b" %command% -windowed')
+        from proton_porter import library, steam
+        game = library.entries()[0]
+        self.assertEqual((game.appid, game.tool, game.exe), (r.appid, "proton_experimental", r.exe))
+        self.assertEqual(game.prefix, str(self.tmp / "data/proton-porter/prefixes" / str(r.appid)))  # new: Proton Porter's folder
+        self.assertEqual(steam.prefix_dir(r.appid), Path(game.prefix))
+        # synced: the Steam shortcut starts Proton Porter, with no Proton chosen in Steam
+        sc = vdf.binary_loads((steam.users()[0].config / "shortcuts.vdf").read_bytes())["shortcuts"]["0"]
+        self.assertEqual(sc["LaunchOptions"].split()[-2:], ["run", str(r.appid)])
+        self.assertEqual(sc["AppName"], "My Game")
+        self.assertNotIn(str(r.appid), steam.compat_mapping())
+        self.assertTrue(game.synced and game.steam_appid == r.appid)
 
     def test_busy_folder_not_moved(self):
         from proton_porter import apply

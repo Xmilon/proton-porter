@@ -369,7 +369,7 @@ class Running(core.Sandbox):
         self.assertEqual(parse_launch_options("-windowed"), ({}, [], ["-windowed"]))
 
     def test_retry_keeps_winner(self):
-        from proton_porter import retry, steam
+        from proton_porter import library, retry, steam
         user = steam.users()[0]
         steam.write_shortcut(user, steam.Shortcut("My Game", self.exe, self.exe.parent))
         appid = steam.library(user)[0].appid
@@ -386,11 +386,12 @@ class Running(core.Sandbox):
             spec.launch_options = f"FAKE={'ok' if spec.proton.internal == 'P2' else 'crash'} %command%"
             return run_test(spec, None, 1.5, poll=0.1)
 
-        rep = retry.retry(entry, user, [bad, good], 7, 1.5, keep=True, runner=runner)
+        rep = retry.retry(entry, [bad, good], 7, 1.5, keep=True, runner=runner)
         self.assertEqual(rep.winner.proton.internal, "P2")
         self.assertEqual([a.proton.internal for a in rep.attempts], ["P1", "P1", "P2"])
         self.assertTrue(rep.kept)
-        self.assertEqual(steam.library(user)[0].tool, "P2")
+        self.assertEqual(library.find("My Game").tool, "P2")  # saved in the list; Steam untouched
+        self.assertEqual(steam.library(user)[0].tool, "P1")
         self.assertTrue(any(p.name.startswith(f"{appid}.pre-retry-") for p in real.parent.iterdir()))
         self.assertFalse(retry.fresh_prefix_path(appid).exists())
 
@@ -406,7 +407,7 @@ class Running(core.Sandbox):
             spec.launch_options = "FAKE=missing %command%"
             return run_test(spec, None, 1.5, poll=0.1)
 
-        rep = retry.retry(entry, user, [p], 7, 1.5, runner=runner)
+        rep = retry.retry(entry, [p], 7, 1.5, runner=runner)
         self.assertIsNone(rep.winner)
         self.assertFalse(rep.kept)
         self.assertEqual(rep.attempts[0].result.diagnosis.findings[0].kind, "missing-dll")
@@ -626,17 +627,19 @@ class OtherRunners(core.Sandbox):
     def test_switch_runner(self):
         from proton_porter import runners, steam
         from proton_porter.apply import switch_runner
+        from proton_porter import library
         user = steam.users()[0]
         appid, _ = steam.write_shortcut(user, steam.Shortcut("My Game", self.exe, self.exe.parent, "-x"))
         steam.set_compat_tool(appid, "Proton-GE")
+        before = (user.config / "shortcuts.vdf").read_bytes(), (self.steam / "config/config.vdf").read_bytes()
         wine = steam.Proton(runners.WINE, "System Wine", Path("/usr/bin"))
-        switch_runner(user, steam.library(user)[0], wine)
-        e = steam.library(user)[0]
-        self.assertEqual((e.appid, e.tool, e.exe, e.launch_options), (appid, runners.WINE, self.exe.resolve(), "-x"))
-        self.assertNotIn(str(appid), steam.compat_mapping())
-        switch_runner(user, e, steam.Proton("Proton-GE", "GE", self.tmp))
-        e = steam.library(user)[0]
-        self.assertEqual((e.tool, e.exe), ("Proton-GE", self.exe.resolve()))
+        switch_runner(library.entries()[0], wine)
+        e = library.entries()[0]
+        self.assertEqual((e.appid, e.tool, e.exe, e.launch_options), (appid, runners.WINE, self.exe, "-x"))
+        switch_runner(e, steam.Proton("Proton-GE", "GE", self.tmp))
+        self.assertEqual(library.entries()[0].tool, "Proton-GE")
+        # a change of Proton is a change of the list only: Steam's files stay as they were
+        self.assertEqual(before, ((user.config / "shortcuts.vdf").read_bytes(), (self.steam / "config/config.vdf").read_bytes()))
 
     def test_native_game_added_without_proton(self):
         from proton_porter import runners, steam
@@ -744,7 +747,8 @@ class Helpers(core.Sandbox):
         e = steam.library(user)[0]
         p = desktop.add(e)
         text = p.read_text()
-        self.assertIn(f"Exec=steam steam://rungameid/{steam.rungameid(e.appid)}", text)
+        self.assertIn(f" run {e.appid}\n", text)  # starts through Proton Porter, not Steam
+        self.assertNotIn("steam://", text)
         self.assertIn("Name=My Game", text)
         self.assertTrue(desktop.exists(e.appid))
         self.assertTrue(desktop.remove(e.appid))
@@ -784,7 +788,7 @@ class Helpers(core.Sandbox):
                 d = Diagnosis() if ok else Diagnosis([Finding("missing-dll", "MSVCP140.dll is missing", "MSVCP140.dll",
                                                                "protontricks 1 vcrun2022")], crashed=True)
                 return runner.RunResult(ok, 1, None if ok else 1, None, d, "P")
-            rep = doctor.fix_it(e, user, None, 1, run=run)
+            rep = doctor.fix_it(e, None, 1, run=run)
         finally:
             doctor._protontricks = old
         self.assertEqual(calls, ["vcrun2022"])

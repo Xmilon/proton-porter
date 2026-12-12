@@ -6,13 +6,15 @@ import os
 import re
 import shlex
 import shutil
+import sys
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
-from . import steam
+from . import library, steam
 from .analyze import Analysis, SaveCandidate
+from .config import Settings
 from .pe import PEError, PEFile
 
 Progress = Callable[[str, float | None], None]
@@ -22,14 +24,15 @@ Progress = Callable[[str, float | None], None]
 class Choices:
     name: str
     proton: steam.Proton
-    user: steam.SteamUser
+    user: steam.SteamUser | None = None  # unused: Steam is only looked at when syncing
     move_to: Path | None = None  # parent folder to move the game into
     args: str = ""  # arguments for the game itself
     extra_env: str = ""  # e.g. "DXVK_HUD=fps"
     collection: str = "Linux"
     saves: list[SaveCandidate] = field(default_factory=list)
     overlay: bool = True
-    restart_steam: bool = True
+    restart_steam: bool = True  # unused: see apply_many(reopen_steam)
+    in_steam: bool = True  # also put it in the Steam library (a sync; ignored when Steam isn't installed)
     mangohud: bool = False
     gamemode: bool = False
     proton_log: bool = False
@@ -48,6 +51,7 @@ class Result:
     saves_copied: list[str] = field(default_factory=list)
     collection_ok: bool = True
     notes: list[str] = field(default_factory=list)
+    entry: steam.LibraryEntry | None = None
 
 
 @dataclass
@@ -245,7 +249,17 @@ def extract_icon(exe: Path, appid: int, ico_file: Path | None = None) -> str:
 
 # ------------------------------------------------------------------- one game
 
+def _find_old(name: str, exe: Path, rom: bool) -> steam.LibraryEntry | None:
+    """The game already in the list that this one replaces (same program or name; for game files, both)."""
+    for e in library.entries():
+        same_exe, same_name = e.exe == exe, e.name == name
+        if (same_exe and same_name) if rom else (same_exe or same_name):
+            return e
+    return None
+
+
 def _add_one(job: Job, progress: Progress) -> Result:
+    """Put the game in Proton Porter's list: icon, prefix, artwork, saves. Steam isn't touched."""
     a, c = job.analysis, job.choices
     exe, root = a.exe, a.root
     moved = None
@@ -260,48 +274,40 @@ def _add_one(job: Job, progress: Progress) -> Result:
     target = exe
     if a.bat_needs_copy:
         target = linux_bat(exe)
-        notes.append(f"Made {target.name} (no pause/taskkill) and pointed Steam at it.")
+        notes.append(f"Made {target.name} (no pause/taskkill) and run that.")
     prefix = command_prefix(job.dll_overrides, c)
     args = c.args.strip()
     pseudo = runners.is_pseudo(c.proton)
-    if c.proton.internal == runners.WINE:
-        target = runners.write_wrapper(target, target.parent)
-        notes.append(f"Runs with the system's Wine through {target.name} (own prefix: {runners.wine_prefix(exe)}).")
-    if args and prefix and target.suffix.lower() == ".exe" and not pseudo:
-        target = wrapper_bat(target, args)
-        args = ""
-        notes.append(f"Arguments go through {target.name}, since Steam can't combine them with variables.")
-    # Linux programs (and our Wine script) take "VARS %command% args" fine; only Proton shortcuts can't.
-    options = f"{prefix} %command% {args}".strip() if pseudo and prefix and args else launch_options(prefix, args)
-
-    shortcut = steam.Shortcut(c.name.strip(), target, a.rom.parent if a.rom else target.parent, options,
-                              allow_overlay=c.overlay, match_exe=a.rom is None)
-    appid = steam.shortcut_appid(shortcut.exe_field, shortcut.name)
-    progress(f"{c.name}: icon", None)
-    shortcut.icon = extract_icon(exe, appid, game_icon_file(exe, root) if a.emulator else None)
-
-    progress(f"{c.name}: adding to Steam", None)
-    appid, updated = steam.write_shortcut(c.user, shortcut)
-    if pseudo:
-        steam.clear_compat_tool(appid)
-    else:
-        steam.set_compat_tool(appid, c.proton.internal)
+    options = f"{prefix} %command% {args}".strip() if prefix else args
+    name = c.name.strip()
+    old = _find_old(name, target, a.rom is not None)
+    appid = old.appid if old else steam.shortcut_appid(f'"{target}"', name)
+    # New games keep their Proton folder with Proton Porter; one already in the list stays where it is.
+    pfx = "" if pseudo else old.prefix if old else str(steam.own_dir() / "prefixes" / str(appid))
+    start_dir = a.rom.parent if a.rom else target.parent
+    progress(f"{name}: icon", None)
+    icon = extract_icon(exe, appid, game_icon_file(exe, root) if a.emulator else None)
+    entry = steam.LibraryEntry(appid, name, target, start_dir, options, c.proton.internal, icon, pfx,
+                               old.extra_env if old else {}, old.cover if old else "", old.last_played if old else 0.0,
+                               old.steam_appid if old else None, c.in_steam, old.synced if old else False,
+                               c.collection.strip())
+    library.save(entry)
     from . import repack
     if c.proton.internal != runners.NATIVE and repack.adopt_prefix(
             root, runners.wine_prefix(exe) if c.proton.internal == runners.WINE else steam.prefix_dir(appid),
             c.proton.internal == runners.WINE):
         notes.append("Uses the prefix it was installed in, with what its installer set up.")
-    collection_ok = True
-    if c.collection.strip():
-        collection_ok = steam.add_to_collection(c.user, c.collection.strip(), appid)
 
     if c.artwork_key:
-        progress(f"{c.name}: artwork", None)
+        progress(f"{name}: artwork", None)
         from .artwork import ArtworkError, download
         try:
-            matched, files = download(c.name, appid, steam.grid_dir(c.user), c.artwork_key)
+            matched, files = download(name, appid, covers_dir(), c.artwork_key)
             if files:
                 notes.append(f"Artwork from SteamGridDB (“{matched}”): {len(files)} image(s).")
+                cover = next((f for f in files if f.startswith(f"{appid}p.")), "")
+                if cover:
+                    entry = library.update(entry, cover=str(covers_dir() / cover))
         except ArtworkError as error:
             notes.append(f"No artwork: {error}.")
 
@@ -309,27 +315,34 @@ def _add_one(job: Job, progress: Progress) -> Result:
     if c.saves and pseudo:
         notes.append("Saves weren't copied: that only works with Proton prefixes.")
     elif c.saves:
-        progress(f"{c.name}: creating the Proton prefix (the game is not started)", None)
-        user_dir = steam.create_prefix(c.proton, appid)
+        progress(f"{name}: creating the Proton prefix (the game is not started)", None)
+        user_dir = steam.create_prefix(c.proton, appid, steam.prefix_dir(appid))
         for s in c.saves:
-            progress(f"{c.name}: copying saves to {s.dest}", None)
+            progress(f"{name}: copying saves to {s.dest}", None)
             dest = user_dir / s.dest
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(s.source, dest, dirs_exist_ok=True)
             copied.append(s.dest)
-    return Result(appid, shortcut.name, target, options, updated, None, moved, copied, collection_ok, notes)
+    return Result(appid, name, target, options, old is not None, None, moved, copied, True, notes, entry)
 
 
-# ------------------------------------------------------------------------ main
+def covers_dir() -> Path:
+    return data_dir() / "covers"
 
-def apply_many(jobs: list[Job], progress: Progress = lambda *_: None, keep_backups: int = 20,
-               reopen_steam: bool = True) -> list[Result | Exception]:
-    """Add several games with one Steam restart. Failures don't stop the rest."""
-    if not jobs:
-        return []
+
+# ------------------------------------------------------------------ Steam sync
+
+def run_command(appid: int) -> list[str]:
+    """What starts a game through Proton Porter: the Steam shortcut and the app-launcher entry use it."""
+    exe = shutil.which("proton-porter")
+    return [exe, "run", str(appid)] if exe else [sys.executable, "-m", "proton_porter", "run", str(appid)]
+
+
+def steam_edit(user: steam.SteamUser, work: Callable[[], object], progress: Progress = lambda *_: None,
+               keep_backups: int = 20, reopen_steam: bool = True) -> tuple[object, Path]:
+    """Run work() with Steam closed and its files backed up, then reopen Steam. Steam only restarts here."""
     if steam.game_running():
         raise RuntimeError("A Steam game is running. Close it first, Steam has to restart.")
-    user = jobs[0].choices.user
     was_running = steam.steam_running()
     if was_running:
         progress("Closing Steam", None)
@@ -337,28 +350,100 @@ def apply_many(jobs: list[Job], progress: Progress = lambda *_: None, keep_backu
     progress("Backing up Steam's settings", None)
     saved = steam.backup(user, time.strftime("%Y%m%d-%H%M%S"))
     steam.prune_backups(keep_backups)
-    results: list[Result | Exception] = []
-    moves: list[tuple[Path, Path]] = []  # (old root, new root) of folders moved earlier in this batch
     try:
-        for job in jobs:
-            try:
-                a = job.analysis
-                for old, new in moves:  # a later job inside a moved folder (the emulator entry) follows it
-                    if a.exe.is_relative_to(old):
-                        a = replace(a, exe=new / a.exe.relative_to(old),
-                                    root=new / a.root.relative_to(old) if a.root.is_relative_to(old) else a.root)
-                        job = replace(job, analysis=a)
-                r = _add_one(job, progress)
-                if r.moved_to:
-                    moves.append((a.root, r.moved_to))
-                r.backup = saved
-                results.append(r)
-            except Exception as error:  # noqa: BLE001 - report per game
-                results.append(error)
+        return work(), saved
     finally:
         if was_running and reopen_steam:
             progress("Reopening Steam", None)
             steam.open_steam()
+
+
+def _sync_one(user: steam.SteamUser, e: steam.LibraryEntry, progress: Progress) -> steam.LibraryEntry:
+    if not e.in_steam:  # switched off: take the shortcut out
+        if e.steam_appid is not None:
+            steam.remove_shortcut(user, e.steam_appid)
+        return library.update(e, steam_appid=None, synced=False)
+    progress(f"{e.name}: adding to Steam", None)
+    exe, *args = run_command(e.appid)
+    appid, _ = steam.write_shortcut(user, steam.Shortcut(e.name, Path(exe), e.start_dir, shlex.join(args), e.icon,
+                                                         Settings.load().overlay, appid=e.appid))
+    steam.clear_compat_tool(appid)  # Steam starts Proton Porter itself; Proton Porter starts Proton
+    if e.collection:
+        steam.add_to_collection(user, e.collection, appid)
+    grid = steam.grid_dir(user)
+    for art in covers_dir().glob(f"{appid}[p_.]*"):
+        grid.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(art, grid / art.name)
+    return library.update(e, steam_appid=appid, synced=True)
+
+
+def sync_to_steam(entries: list[steam.LibraryEntry], progress: Progress = lambda *_: None, keep_backups: int = 20,
+                  reopen_steam: bool = True) -> tuple[list[steam.LibraryEntry | Exception], Path]:
+    """Write the Steam shortcut (it starts `proton-porter run <id>`), art and collection of each game, or take the
+    shortcut out of Steam for games switched off. Steam closes once for all of them. Returns (results, backup)."""
+    users = steam.users()
+    if not users:
+        raise FileNotFoundError("No Steam account found. Open Steam and log in once.")
+
+    def work() -> list[steam.LibraryEntry | Exception]:
+        out: list[steam.LibraryEntry | Exception] = []
+        for e in entries:
+            try:
+                out.append(_sync_one(users[0], e, progress))
+            except Exception as error:  # noqa: BLE001 - report per game
+                out.append(error)
+        return out
+    done, saved = steam_edit(users[0], work, progress, keep_backups, reopen_steam)
+    return done, saved  # type: ignore[return-value]
+
+
+def unsync_from_steam(entries: list[steam.LibraryEntry], progress: Progress = lambda *_: None, keep_backups: int = 20,
+                      reopen_steam: bool = True) -> None:
+    """Remove these games' Steam shortcuts (the games are being removed from the list too)."""
+    users = steam.users()
+    if users:
+        steam_edit(users[0], lambda: [steam.remove_shortcut(users[0], e.steam_appid)
+                                      for e in entries if e.steam_appid is not None], progress, keep_backups,
+                   reopen_steam)
+
+
+# ------------------------------------------------------------------------ main
+
+def apply_many(jobs: list[Job], progress: Progress = lambda *_: None, keep_backups: int = 20,
+               reopen_steam: bool = True) -> list[Result | Exception]:
+    """Add several games to the list, then mirror those wanted in Steam with one Steam restart.
+    Failures don't stop the rest. Without Steam (or with every game switched off) Steam is never touched."""
+    results: list[Result | Exception] = []
+    moves: list[tuple[Path, Path]] = []  # (old root, new root) of folders moved earlier in this batch
+    for job in jobs:
+        try:
+            a = job.analysis
+            for old, new in moves:  # a later job inside a moved folder (the emulator entry) follows it
+                if a.exe.is_relative_to(old):
+                    a = replace(a, exe=new / a.exe.relative_to(old),
+                                root=new / a.root.relative_to(old) if a.root.is_relative_to(old) else a.root)
+                    job = replace(job, analysis=a)
+            if job.choices.in_steam and not library.steam_ready():
+                job = replace(job, choices=replace(job.choices, in_steam=False))
+            r = _add_one(job, progress)
+            if r.moved_to:
+                moves.append((a.root, r.moved_to))
+            results.append(r)
+        except Exception as error:  # noqa: BLE001 - report per game
+            results.append(error)
+    added = [r for r in results if isinstance(r, Result) and r.entry is not None and r.entry.in_steam]
+    if added:
+        try:
+            synced, saved = sync_to_steam([r.entry for r in added if r.entry], progress, keep_backups, reopen_steam)
+            for r, got in zip(added, synced):
+                r.backup = saved
+                if isinstance(got, Exception):
+                    r.notes.append(f"Not synced to Steam: {got}. Use “Sync now” on the game's page to try again.")
+                else:
+                    r.entry = got
+        except (RuntimeError, OSError) as error:  # a Steam game is running, no account, ...
+            for r in added:
+                r.notes.append(f"Not synced to Steam: {error}. Use “Sync now” on the game's page when ready.")
     return results
 
 
@@ -401,18 +486,6 @@ def parse_env(text: str) -> str:
     return " ".join(f"{k}={shlex.quote(v)}" for k, v in (p.split("=", 1) for p in parts))
 
 
-def switch_runner(user: steam.SteamUser, entry: steam.LibraryEntry, tool: steam.Proton) -> None:
-    """Make an existing library game use another Proton, System Wine, or no Proton. Steam must be closed."""
-    from . import runners
-    if tool.internal == runners.WINE:
-        target = runners.write_wrapper(entry.exe, entry.start_dir)
-        steam.write_shortcut(user, steam.Shortcut(entry.name, target, target.parent, entry.launch_options, entry.icon))
-        steam.clear_compat_tool(entry.appid)
-        return
-    if entry.tool == runners.WINE:  # back from the Wine script to the game itself
-        steam.write_shortcut(user, steam.Shortcut(entry.name, entry.exe, entry.start_dir, entry.launch_options,
-                                                  entry.icon))
-    if tool.internal == runners.NATIVE:
-        steam.clear_compat_tool(entry.appid)
-    else:
-        steam.set_compat_tool(entry.appid, tool.internal)
+def switch_runner(entry: steam.LibraryEntry, tool: steam.Proton) -> steam.LibraryEntry:
+    """Make a game use another Proton, System Wine, or no Proton. Written to the game list only."""
+    return library.update(entry, tool=tool.internal)

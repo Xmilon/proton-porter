@@ -102,7 +102,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
 
         self.root.add_named(view, "main")
         self.root.add_named(self.working_page(), "working")
-        self.done_page = Adw.StatusPage(icon_name="object-select-symbolic", title="Added to Steam")
+        self.done_page = Adw.StatusPage(icon_name="object-select-symbolic", title="Added")
         self.root.add_named(self.done_page, "done")
 
         keys = Gtk.EventControllerKey()
@@ -116,15 +116,9 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
             GLib.timeout_add_seconds(3, lambda: self.check_update(False) or False)
         if config.first_run():  # its first step also says what is missing
             GLib.idle_add(lambda: Welcome(self).present() and False)
-        elif not self.users and not self.protons:
-            self.error("Steam isn't set up", "Install Steam, log in once, and install a Proton version "
-                       "(Library > search “Proton”). Then start Proton Porter again.")
         elif not self.protons:
-            self.error("No Proton found", "Install Proton from Steam first: Library > search “Proton” > Install.",
-                       fix=("open Steam", steam.open_steam))
-        elif not self.users:
-            self.error("No Steam account found", "Open Steam and log in once, then start Proton Porter again.",
-                       fix=("open Steam", steam.open_steam))
+            self.error("No Proton found", "Install Proton-GE (Settings › Install a Proton), or Proton from Steam: "
+                       "Library > search “Proton” > Install. Then start Proton Porter again.")
 
     # ------------------------------------------------------------- helpers
 
@@ -256,8 +250,8 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         about = compat.AboutDialog(application_name="Proton Porter", version=__version__, application_icon=APP_ID,
                                 developer_name=MAKER, developers=[f"{MAKER} {MAKER_URL}"],
                                 website=REPO_URL, issue_url=f"{REPO_URL}/issues", copyright=f"© 2026 {MAKER}",
-                                comments="Add Windows games to Steam with Proton: loader DLLs, saves, "
-                                         "artwork and collections sorted out.",
+                                comments="Run Windows games with Proton, with loader DLLs, saves, "
+                                         "artwork and collections sorted out. Steam is optional.",
                                 license_type=Gtk.License.MIT_X11)
         about.add_link(f"{MAKER} on GitHub", MAKER_URL)
         about.present(self)

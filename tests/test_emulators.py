@@ -130,6 +130,10 @@ class EmulatorSandbox(test_core.Sandbox):
         data = vdf.binary_loads((steam.users()[0].config / "shortcuts.vdf").read_bytes())
         return list(data["shortcuts"].values())
 
+    def games(self):
+        from proton_porter import library
+        return {e.name: e for e in library.entries()}
+
     def test_roms_share_an_exe_but_stay_separate(self):
         from proton_porter.apply import apply_many
         user = self.rom_setup()
@@ -139,12 +143,12 @@ class EmulatorSandbox(test_core.Sandbox):
         self.assertFalse(any(isinstance(r, Exception) for r in res), res)
         sc = self.shortcuts()
         self.assertEqual(sorted(e["AppName"] for e in sc), ["Other", "Some Game"])
-        self.assertEqual({e["Exe"] for e in sc}, {f'"{self.bin}/dolphin-emu"'})
+        self.assertEqual({e.exe for e in self.games().values()}, {self.bin / "dolphin-emu"})
         self.assertEqual(len({r.appid for r in res}), 2)
-        game = next(e for e in sc if e["AppName"] == "Some Game")
-        self.assertIn(f"'{self.roms}/Some Game (USA).rvz'", game["LaunchOptions"])
-        self.assertTrue(game["LaunchOptions"].startswith("-b -e "))
-        self.assertEqual(game["StartDir"], f'"{self.roms}/"')
+        game = self.games()["Some Game"]
+        self.assertIn(f"'{self.roms}/Some Game (USA).rvz'", game.launch_options)
+        self.assertTrue(game.launch_options.startswith("-b -e "))
+        self.assertEqual(game.start_dir, self.roms)
         # same ROM again: updated, not duplicated; collection is the system's
         again = apply_many([emulators.rom_job(self.roms / "Some Game (USA).rvz", self.dolphin, self.native,
                                               user, collection="Mine")], reopen_steam=False)[0]
@@ -239,10 +243,10 @@ class EmulatorSandbox(test_core.Sandbox):
         out = self.add_bundle("--native-emulator")
         sc = {e["AppName"]: e for e in self.shortcuts()}
         self.assertEqual(sorted(sc), ["Zelda", "Zelda (native)"])  # the Proton entry stays
-        nat = sc["Zelda (native)"]
-        self.assertEqual(nat["Exe"], f'"{self.bin}/dolphin-emu"')
-        self.assertIn(f"{self.bundle}/Game.rvz", nat["LaunchOptions"])
-        self.assertTrue(nat["LaunchOptions"].startswith("-b -e "))
+        nat = self.games()["Zelda (native)"]
+        self.assertEqual(nat.exe, self.bin / "dolphin-emu")
+        self.assertIn(f"{self.bundle}/Game.rvz", nat.launch_options)
+        self.assertTrue(nat.launch_options.startswith("-b -e "))
         self.assertTrue((self.data / "GC/card.raw").exists())
         self.assertTrue((self.data / "Wii/save.bin").exists())
         self.assertTrue((self.conf / "Dolphin.ini").exists())  # Config/ goes to the config dir
