@@ -48,6 +48,8 @@ class App(Adw.Application):
                 win.show_game(e, emulators.for_shortcut(e.exe, e.launch_options))
             elif view == "settings":
                 GLib.timeout_add(400, lambda: win.on_settings() or False)  # a dialog needs the window mapped
+            elif view == "report":
+                GLib.timeout_add(400, lambda: win.report_problem("Crash on start", "It closes right after Play.") or False)
             elif view.startswith("add:"):
                 win.load(Path(view[4:]))
             elif view == "welcome":

@@ -15,6 +15,7 @@ from ..config import MAKER, MAKER_URL, REPO_URL, Settings
 from .widgets import APP_ID, apply_theme, esc, install_app_icon, open_uri
 from .add import AddTab
 from .library import LibraryTab
+from . import report as report_dialog
 from .roms import RomTab
 from .scan import ScanTab
 from .settings import SettingsDialog
@@ -70,6 +71,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         menu = Gio.Menu()
         menu.append("Compatibility guide", "win.guide")
         menu.append("Check for updates", "win.update")
+        menu.append("Report a problem…", "win.report")
         menu.append("Settings", "win.settings")
         menu.append(f"{MAKER} on GitHub", "win.github")
         menu.append("About Proton Porter", "win.about")
@@ -78,6 +80,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         view.set_content(self.tabs)
         for name, cb in (("settings", self.on_settings), ("about", self.on_about),
                          ("update", lambda *_: self.check_update(True)),
+                         ("report", lambda *_: self.report_problem()),
                          ("guide", self.on_guide),
                          ("add-game", lambda *_: self.tabs.set_visible_child_name("add")),
                          ("scan", lambda *_: self.tabs.set_visible_child_name("scan")),
@@ -183,6 +186,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         alert = compat.AlertDialog(heading=heading, body=body)
         if details:
             alert.add_response("copy", "Copy details")
+            alert.add_response("report", "Report…")
         alert.add_response("ok", "OK")
         alert.set_default_response("ok")
         if fix:
@@ -193,10 +197,22 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         def respond(_a, r):
             if r == "copy":
                 self.get_clipboard().set(f"{heading}\n\n{body}\n\n{details}")
+            elif r == "report":  # the heading and message only, never the log or traceback
+                self.report_problem(heading, body)
             elif r == "fix" and fix:
                 fix[1]()
         alert.connect("response", respond)
         alert.present(self)
+
+    def report_problem(self, title: str = "", what: str = "") -> None:
+        """The report form; adds the Proton of the game page that is open, if any."""
+        proton = ""
+        if self.user and self.tabs.get_visible_child_name() == "library" \
+                and self.library_stack.get_visible_child_name() == "game":
+            names = {t.internal: t.display for t in self.runners}
+            e = next((x for x in steam.library(self.user) if x.appid == getattr(self, "current_game", None)), None)
+            proton = names.get(e.tool, e.tool) if e else ""
+        report_dialog.present(self, title, what, proton)
 
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=text))

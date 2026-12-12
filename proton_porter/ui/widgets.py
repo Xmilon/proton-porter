@@ -78,6 +78,19 @@ def open_uri(uri: str) -> None:
     Gio.AppInfo.launch_default_for_uri(uri, None)
 
 
+def open_web(uri: str, parent: Gtk.Window | None = None) -> None:
+    """Open a link in the default browser: Gtk.UriLauncher (GTK 4.10+, goes through the portal), else Gio."""
+    if hasattr(Gtk, "UriLauncher"):
+        def done(launcher, res):
+            try:
+                launcher.launch_finish(res)
+            except GLib.Error:
+                open_uri(uri)  # no portal or no handler: let Gio try
+        Gtk.UriLauncher.new(uri).launch(parent, None, done)
+    else:
+        open_uri(uri)
+
+
 def open_path(path: Path) -> None:
     open_uri(Gio.File.new_for_path(str(path)).get_uri())
 
