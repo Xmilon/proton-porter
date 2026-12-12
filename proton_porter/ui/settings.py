@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from .. import compat, protontools, runner, runners, steam
+from .. import compat, library, protontools, runner, runners, steam
 from ..apply import parse_env
 from .jobs import details, plain
 from .widgets import esc, open_uri, tool_installed
@@ -40,13 +40,16 @@ class SettingsDialog(compat.PreferencesDialog):
         self.proton.set_model(Gtk.StringList.new(["Best available (GE if installed)"] + [t.display for t in picks]))
         self.proton.set_selected(self.internals.index(s.proton) if s.proton in self.internals else 0)
         g.add(self.proton)
-        self.collection = Adw.EntryRow(title="Collection", text=s.collection)
+        steam_ok = library.steam_ready()  # without Steam its settings have nothing to do
+        self.collection = Adw.EntryRow(title="Steam collection", text=s.collection, visible=steam_ok)
         g.add(self.collection)
         self.saves = Adw.SwitchRow(title="Import saves it finds", active=s.import_saves)
         g.add(self.saves)
         general.add(g)
-        st = Adw.PreferencesGroup(title="Steam")
-        self.reopen = Adw.SwitchRow(title="Reopen Steam afterwards", active=s.reopen_steam)
+        st = Adw.PreferencesGroup(title="Steam" if steam_ok else "Updates",
+                                  description="" if steam_ok else "Steam isn't installed. Everything works without it.")
+        self.reopen = Adw.SwitchRow(title="Reopen Steam afterwards", subtitle="After a sync restarted it",
+                                    active=s.reopen_steam, visible=steam_ok)
         st.add(self.reopen)
         self.upd = Adw.SwitchRow(title="Check for updates at start", subtitle="Looks at GitHub's main branch",
                                  active=s.check_updates)
@@ -163,7 +166,8 @@ class SettingsDialog(compat.PreferencesDialog):
         if not found:
             rg.add(Adw.ActionRow(title="No backups yet"))
         bk.add(rg)
-        self.add(bk)
+        if steam_ok:
+            self.add(bk)
 
     def add_search_row(self, folder: str) -> None:
         row = Adw.ActionRow(title=esc(folder))
@@ -205,9 +209,9 @@ class SettingsDialog(compat.PreferencesDialog):
                     self.win.error("Couldn't install Proton", plain(result), details(result))
                     return
                 self.win.protons = steam.protons()
-                self.win.error(f"Installed {result.display}",
-                               "Restart Steam so it lists the new version. Then pick it for a game in Settings or "
-                               "with “Try other Protons”.")
+                self.win.runners = runners.all_runners()
+                self.win.error(f"Installed {result.display}", "Pick it for a game on its page, or let “Fix it” try it."
+                               + (" Restart Steam to list it there too." if library.steam_ready() else ""))
             self.win.run_task(f"Installing {path.name}",
                               lambda progress: protontools.install_proton(path, progress), finished)
         dialog.open(self.win, None, done)
