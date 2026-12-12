@@ -39,7 +39,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
             self.users = []
 
         # Root: the tabbed UI, or a full-window progress / result page.
-        self.root = Gtk.Stack()
+        self.root = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
         self.toasts = Adw.ToastOverlay(child=self.root)
         self.set_content(self.toasts)
 
@@ -89,13 +89,13 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         app.set_accels_for_action("win.add-game", ["<Control>o", "<Control>n"])
         app.set_accels_for_action("win.scan", ["<Control><Shift>o"])
 
-        self.add_stack = Gtk.Stack()
+        self.add_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160)
         self.add_stack.add_named(self.welcome_page(), "welcome")
         self.tabs.add_titled_with_icon(self.add_stack, "add", "Add game", "list-add-symbolic")
-        self.scan_stack = Gtk.Stack()
+        self.scan_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160)
         self.scan_stack.add_named(self.scan_intro(), "intro")
         self.tabs.add_titled_with_icon(self.scan_stack, "scan", "Scan folder", "system-search-symbolic")
-        self.library_stack = Gtk.Stack()
+        self.library_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180)
         self.tabs.add_titled_with_icon(self.library_stack, "library", "Library", "view-grid-symbolic")
         self.library_stack.connect("notify::visible-child-name", lambda *_: self.update_back())
         self.tabs.connect("notify::visible-child-name", lambda *_: self.on_page_changed())
