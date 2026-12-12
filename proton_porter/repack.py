@@ -180,7 +180,7 @@ def install_command(r: Repack, dest: Path, proton: steam.Proton, prefix: Path) -
         return ["wine", str(r.setup), f"/DIR={windows_path(dest)}"], env
     env = dict(os.environ,
                STEAM_COMPAT_DATA_PATH=str(prefix),
-               STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam.steam_root()),
+               STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam.client_root()),
                SteamGameId="0", SteamAppId="0")
     env.pop("PROTON_LOG", None)
     return [str(proton.path / "proton"), "waitforexitandrun", str(r.setup), f"/DIR={windows_path(dest)}"], env

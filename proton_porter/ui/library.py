@@ -11,7 +11,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from .. import analyze, compat, desktop, doctor, emulators, precompile, runner, runners, steam, uninstall
+from .. import analyze, apply, compat, desktop, doctor, emulators, library, precompile, runner, runners, steam, uninstall
 from ..apply import data_dir
 from .jobs import details, plain, run_job
 from .widgets import esc, open_path, tool_installed
@@ -66,11 +66,7 @@ class LibraryTab:
     def refresh_library(self) -> None:
         """Home: every non-Steam game as a cover card with a status badge, with search and filters.
         A card opens the game's page; when that page was open it is rebuilt for the same game."""
-        if not self.user:
-            self.replace(self.library_stack, "list", Adw.StatusPage(
-                title="No Steam account found", description="Open Steam and log in once, then press Refresh."))
-            return
-        entries = [(e, emulators.for_shortcut(e.exe, e.launch_options)) for e in steam.library(self.user)]
+        entries = [(e, emulators.for_shortcut(e.exe, e.launch_options)) for e in library.entries()]
         names = {t.internal: t.display for t in self.runners}
         runs_with = lambda e: names.get(e.tool, e.tool) or "No Proton set"  # noqa: E731
         # Filter choices: (label, test); the label is what is remembered.
@@ -158,9 +154,8 @@ class LibraryTab:
         label.set_visible(True)
 
     def cover_art(self, e: steam.LibraryEntry) -> Path | None:
-        """The Steam library cover (grid/<appid>p), if there is one."""
-        grid = steam.grid_dir(self.user) if self.user else None
-        return next((p for ext in ("png", "jpg", "jpeg") if grid and (p := grid / f"{e.appid}p.{ext}").is_file()), None)
+        """The game's cover (from Steam's grid folder for games that came from Steam), if there is one."""
+        return Path(e.cover) if e.cover and Path(e.cover).is_file() else None
 
     def icon_file(self, e: steam.LibraryEntry) -> Path | None:
         icon = Path(e.icon) if e.icon else data_dir() / "icons" / f"{e.appid}.png"
@@ -299,17 +294,33 @@ class LibraryTab:
         runs_row.connect("notify::selected", lambda r, _p: r.get_selected() != current
                          and self.change_runner(e, choices[r.get_selected()]))
         settings.add_row(runs_row)
-        launcher = Adw.SwitchRow(title="Show in the app launcher", subtitle="With the game's icon; starts it through Steam",
+        launcher = Adw.SwitchRow(title="Show in the app launcher", subtitle="With the game's icon; starts it with Proton Porter",
                                  active=desktop.exists(e.appid))
         launcher.connect("notify::active", lambda r, _p: self.toggle_launcher(e, r.get_active()))
         settings.add_row(launcher)
+        if library.steam_ready():
+            in_steam = Adw.SwitchRow(title="In the Steam library", active=e.in_steam,
+                                     subtitle="Steam starts it through Proton Porter (Proton, variables and the "
+                                              "prefix stay here)")
+            in_steam.connect("notify::active", lambda r, _p: r.get_active() != e.in_steam
+                             and self.toggle_in_steam(e, r.get_active()))
+            settings.add_row(in_steam)
+            waiting = [g for g in library.entries() if library.pending(g)]
+            sync = Adw.ActionRow(title="Sync to Steam", subtitle=(
+                f"{len(waiting)} game{'s' if len(waiting) != 1 else ''} not up to date in Steam. Steam closes for a "
+                "moment and reopens" if waiting else "Steam is up to date"))
+            now = Gtk.Button(label="Sync now", valign=Gtk.Align.CENTER, sensitive=bool(waiting))
+            now.connect("clicked", lambda *_: self.sync_now(waiting))
+            sync.add_suffix(now)
+            settings.add_row(sync)
         logging_on = runner.steam_logging(e.launch_options)
-        slog = Adw.SwitchRow(title="Log Steam launches",
-                             subtitle="Keeps a Proton log when you start it from Steam; see Logs",
-                             active=logging_on, sensitive=not runners.is_pseudo(e.tool))
-        slog.connect("notify::active", lambda r, _p: r.get_active() != logging_on
-                     and self.toggle_steam_log(e, r.get_active()))
-        settings.add_row(slog)
+        if e.steam_appid is not None and not e.synced:  # Steam still starts it itself, so its launches need a log
+            slog = Adw.SwitchRow(title="Log Steam launches",
+                                 subtitle="Keeps a Proton log when you start it from Steam; see Logs",
+                                 active=logging_on, sensitive=not runners.is_pseudo(e.tool))
+            slog.connect("notify::active", lambda r, _p: r.get_active() != logging_on
+                         and self.toggle_steam_log(e, r.get_active()))
+            settings.add_row(slog)
         dx11_on = "-dx11" in e.launch_options.split()
 
         def dx11_row(supported) -> None:  # the exe is scanned in the background
@@ -350,11 +361,12 @@ class LibraryTab:
         for an emulator entry also the emulator itself, its game file and its data folder."""
         prefix = steam.prefix_dir(e.appid)
         sections: tuple = (
-            (("tricks", "Protontricks", lambda: self.protontricks(e), tool_installed("protontricks")),),
+            (("tricks", "Protontricks", lambda: self.protontricks(e),
+              tool_installed("protontricks") and library.steam_prefix(e.appid)),),
             (("folder", "Open game folder", lambda: open_path(e.start_dir), e.start_dir.is_dir()),
              ("pfx", "Open Proton folder", lambda: open_path(prefix / "pfx/drive_c"), (prefix / "pfx/drive_c").is_dir())),
             (("reset", "Reset Proton folder…", lambda: self.reset_prefix(e), prefix.is_dir()),
-             ("remove", "Remove from Steam", lambda: self.remove_game(e), True),
+             ("remove", "Remove from library…", lambda: self.remove_game(e), True),
              ("uninstall", "Uninstall…", lambda: self.uninstall_game(e), True)),
         )
         if emu:
@@ -582,9 +594,10 @@ class LibraryTab:
             self.error("Can't log Steam launches", str(err))
             self.refresh_library()
             return
-        self.run_steam_task("Changing launch options", lambda: steam.set_launch_options(self.user, e.appid, opts),
-                            f"Steam launches of {e.name} are logged now. Play it, then open “Latest log”."
-                            if on else f"Stopped logging {e.name}")
+        library.update(e, launch_options=opts)
+        self.toast(f"Steam launches of {e.name} are logged now. Play it, then open “Latest log”."
+                   if on else f"Stopped logging {e.name}")
+        self.refresh_library()
 
     def toggle_dx11(self, e: steam.LibraryEntry, on: bool) -> None:
         try:
@@ -593,8 +606,9 @@ class LibraryTab:
             self.error("Can't change DX11 mode", str(err))
             self.refresh_library()
             return
-        self.run_steam_task("Changing launch options", lambda: steam.set_launch_options(self.user, e.appid, opts),
-                            f"{e.name} starts in DX11 mode now" if on else f"{e.name} starts in its default mode")
+        library.update(e, launch_options=opts)
+        self.toast(f"{e.name} starts in DX11 mode now" if on else f"{e.name} starts in its default mode")
+        self.refresh_library()
 
     def fix_game(self, e: steam.LibraryEntry) -> None:
         ws, secs = self.settings.test_workspace, self.settings.test_seconds
@@ -606,7 +620,7 @@ class LibraryTab:
                     return
                 self.error(f"{e.name}: fixed" if rep.fixed else f"{e.name}: no fix found", "\n".join(rep.lines()))
                 self.refresh_library()
-            self.run_task(f"Fixing {e.name}", lambda progress: doctor.fix_it(e, self.user, ws, secs, progress), done)
+            self.run_task(f"Fixing {e.name}", lambda progress: doctor.fix_it(e, ws, secs, progress), done)
         self.confirm(f"Find a fix for {e.name}?",
                      f"Starts the game {runner.where(ws)} for {secs} seconds at a time: as it is, then with the fixes "
                      "its log points to (protontricks components, WineD3D), then other Proton versions, a fresh "
@@ -615,18 +629,21 @@ class LibraryTab:
 
     def change_runner(self, e: steam.LibraryEntry, tool: steam.Proton) -> None:
         from ..apply import switch_runner
-        self.confirm(f"Run {e.name} with {tool.display}?",
-                     "Steam closes for a moment to save the change." + (
-                         " Plain Wine uses its own Windows folder, separate from Proton's (saves there don't carry over)."
-                         if tool.internal == runners.WINE else ""),
-                     "Change", lambda: self.run_steam_task(f"Switching {e.name} to {tool.display}",
-                                                          lambda: switch_runner(self.user, e, tool),
-                                                          f"{e.name} now runs with {tool.display}"))
-        self.refresh_library()  # the picker shows the saved choice until the change is done
+
+        def go() -> None:
+            switch_runner(e, tool)
+            self.toast(f"{e.name} now runs with {tool.display}")
+            self.refresh_library()
+        if tool.internal == runners.WINE:
+            self.confirm(f"Run {e.name} with {tool.display}?", "Plain Wine uses its own Windows folder, separate "
+                         "from Proton's (saves there don't carry over).", "Change", go)
+            self.refresh_library()  # the picker shows the saved choice until confirmed
+        else:
+            go()
 
     def uninstall_game(self, e: steam.LibraryEntry) -> None:
         """Run the game's uninstaller or move its folder to the Trash, then remove it from Steam."""
-        plan = uninstall.make_plan(e, Path(self.settings.games_dir).expanduser(), steam.library(self.user))
+        plan = uninstall.make_plan(e, Path(self.settings.games_dir).expanduser(), library.entries())
         prefix_check = Gtk.CheckButton(label="Also move its Proton folder to the Trash (it may hold saves)",
                                        sensitive=plan.prefix is not None)
         body = Gtk.Label(label=plan.describe(False), wrap=True, xalign=0)
@@ -634,7 +651,8 @@ class LibraryTab:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.append(body)
         box.append(prefix_check)
-        note = Gtk.Label(label="Files go to the Trash, so you can restore them. Steam restarts for a moment.",
+        note = Gtk.Label(label="Files go to the Trash, so you can restore them."
+                         + (" Steam restarts for a moment." if e.steam_appid is not None else ""),
                          wrap=True, xalign=0)
         note.add_css_class("dim-label")
         box.append(note)
@@ -654,18 +672,47 @@ class LibraryTab:
                 if isinstance(res, Exception):
                     self.error(f"Couldn't uninstall {e.name}", plain(res), details(res))
                     return
-                self.run_steam_task(f"Removing {e.name} from Steam",
-                                    lambda: steam.remove_shortcut(self.user, e.appid),
-                                    f"Uninstalled {e.name}. " + " ".join(res))
+                self.drop_game(e, f"Uninstalled {e.name}. " + " ".join(res))
             self.run_task(f"Uninstalling {e.name}",
                           lambda progress: uninstall.execute(plan, tool, remove_prefix, progress), done)
         alert.connect("response", respond)
         alert.present(self)
 
+    def drop_game(self, e: steam.LibraryEntry, done_text: str) -> None:
+        """Take the game out of the list, and out of Steam too when it has an entry there."""
+        library.remove(e.appid)
+        if e.steam_appid is None:
+            self.toast(done_text)
+            self.refresh_library()
+        else:
+            self.run_steam_task(f"Removing {e.name} from Steam",
+                                lambda: steam.remove_shortcut(self.user, e.steam_appid), done_text)
+
     def remove_game(self, e: steam.LibraryEntry) -> None:
-        self.confirm(f"Remove {e.name} from Steam?",
-                     "Only the Steam entry, its Proton choice and its artwork go. The game files and saves stay. "
-                     "Steam restarts for a moment.", "Remove",
-                     lambda: self.run_steam_task(f"Removing {e.name}", lambda: steam.remove_shortcut(self.user, e.appid),
-                                                 f"Removed {e.name} from Steam"),
-                     destructive=True)
+        self.confirm(f"Remove {e.name} from the library?",
+                     "Only its entry goes (and its Steam entry, which makes Steam restart for a moment). "
+                     "The game files, prefix and saves stay.", "Remove",
+                     lambda: self.drop_game(e, f"Removed {e.name}"), destructive=True)
+
+    def toggle_in_steam(self, e: steam.LibraryEntry, on: bool) -> None:
+        library.update(e, in_steam=on)
+        self.toast(f"{e.name} will be {'added to' if on else 'removed from'} Steam at the next sync")
+        self.refresh_library()
+
+    def sync_now(self, waiting: list[steam.LibraryEntry]) -> None:
+        """Write every game that is out of date into Steam, with one Steam restart."""
+        def go() -> None:
+            def done(res):
+                if isinstance(res, Exception):
+                    self.error("Couldn't sync to Steam", plain(res), details(res))
+                else:
+                    bad = [r for r in res[0] if isinstance(r, Exception)]
+                    self.toast(f"Synced {len(res[0]) - len(bad)} game(s) to Steam" if not bad
+                               else f"Sync stopped for {len(bad)} game(s): {bad[0]}")
+                self.refresh_library()
+            s = self.settings
+            self.run_task("Syncing to Steam", lambda progress: apply.sync_to_steam(
+                waiting, progress, s.keep_backups, s.reopen_steam), done, steam_note=True)
+        self.confirm("Sync to Steam?", f"{len(waiting)} game(s) get a Steam entry that starts them through Proton "
+                     "Porter, with their cover and collection. Steam closes for a moment and reopens. "
+                     "Prefixes and saves aren't touched.", "Sync", go)

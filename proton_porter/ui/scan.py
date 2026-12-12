@@ -6,7 +6,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from .. import compat, emulators, runners, steam
+from .. import compat, emulators, library, runners, steam
 from ..analyze import Analysis, overrides_string, scan_folder
 from ..apply import Choices, Job
 from .jobs import details, plain, run_job
@@ -54,7 +54,7 @@ class ScanTab:
         run_job(lambda: (scan_folder(folder, roots), emulators.resolve(emulators.scan_roms(folder))), done, self.error)
 
     def show_scan(self, folder: Path, found: list[tuple[Analysis, bool]], roms=()) -> None:
-        known = {e.exe for e in steam.library(self.user)} if self.user else set()
+        known = {e.exe for e in library.entries()}
         page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(title=esc(folder.name or folder),
                                      description=f"{len(found)} program(s) found. Likely games are ticked; check the rest." if found else "")
@@ -68,7 +68,7 @@ class ScanTab:
             if a.saves:
                 bits.append(f"{len(a.saves)} save folder(s)")
             if already:
-                bits.insert(0, "already in Steam")
+                bits.insert(0, "already in your library")
             row = Adw.SwitchRow(title=esc(a.name), subtitle=esc("  ·  ".join(bits)),
                                 subtitle_lines=2, active=likely and not already)
             details = Gtk.Button(icon_name="document-edit-symbolic", valign=Gtk.Align.CENTER,
@@ -102,8 +102,8 @@ class ScanTab:
         if not games and not roms:
             self.toast("Nothing selected")
             return
-        if not self.user or (games and not self.protons):
-            self.error("Not ready", "Steam or Proton isn't set up.")
+        if games and not self.protons:
+            self.error("Not ready", "No Proton found.")
             return
         s = self.settings
         chosen = next((t for t in self.runners if t.internal == s.proton), None) or steam.default_proton(self.protons)
@@ -111,7 +111,7 @@ class ScanTab:
         for a in games:
             inside = str(a.root.resolve()).startswith(str(Path(s.games_dir).resolve()) + "/")
             proton = runners.pseudo(runners.NATIVE) if a.native else chosen
-            c = Choices(name=a.name, proton=proton, user=self.user,
+            c = Choices(name=a.name, proton=proton,
                         move_to=Path(s.games_dir) if s.move_by_default and not inside else None,
                         extra_env=s.extra_env, collection=s.collection,
                         saves=a.saves if s.import_saves else [], overlay=s.overlay, restart_steam=s.reopen_steam,

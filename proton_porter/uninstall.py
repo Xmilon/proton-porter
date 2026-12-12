@@ -42,7 +42,7 @@ class Plan:
             lines.append(f"Leave the files alone: {b}")
         if remove_prefix and self.prefix:
             lines.append(f"Move its Proton folder (settings, maybe saves) to the Trash: {self.prefix}")
-        lines.append("Remove it from Steam")
+        lines.append("Remove it from the library (and from Steam if it is there)")
         return "\n".join(f"• {x}" for x in lines)
 
 
@@ -67,7 +67,7 @@ def why_unsafe(folder: Path, games_dir: Path, others: list[Path]) -> str | None:
     f = folder.resolve()
     home = Path.home().resolve()
     protected = {Path("/"), home, games_dir.resolve(), home / "Downloads", home / "Documents", home / "Desktop",
-                 home / "Storage", home / ".local", home / ".local/share", steam.steam_root().resolve()}
+                 home / "Storage", home / ".local", home / ".local/share", steam.client_root().resolve()}
     if f in protected:
         return f"{f} is a shared folder"
     if f == home or home not in f.parents:
@@ -121,7 +121,7 @@ def run_uninstaller(path: Path, proton: steam.Proton, prefix: Path | None = None
     """Run it under Proton in the prefix the game was installed in: its own since 1.3, else the old shared one."""
     compat = prefix if prefix and (prefix / "pfx").is_dir() else LEGACY_INSTALLER_PREFIX
     env = dict(os.environ, STEAM_COMPAT_DATA_PATH=str(compat),
-               STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam.steam_root()), SteamGameId="0", SteamAppId="0")
+               STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam.client_root()), SteamGameId="0", SteamAppId="0")
     env.pop("PROTON_LOG", None)
     subprocess.run([str(proton.path / "proton"), "waitforexitandrun", str(path)], env=env, cwd=path.parent,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)

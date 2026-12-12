@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib
 
-from .. import applog, compat, emulators, steam
+from .. import applog, compat, emulators, library
 from .widgets import APP_ID, load_css, render_png
 from .window import Window
 
@@ -42,9 +42,9 @@ class App(Adw.Application):
                     win.library_filter = view[8:]
                     win.refresh_library()
                 win.tabs.set_visible_child_name("library")
-            elif view.startswith("game:") and win.user:
+            elif view.startswith("game:"):
                 win.tabs.set_visible_child_name("library")
-                e = next(x for x in steam.library(win.user) if x.name == view[5:])
+                e = next(x for x in library.entries() if x.name == view[5:])
                 win.show_game(e, emulators.for_shortcut(e.exe, e.launch_options))
             elif view == "settings":
                 GLib.timeout_add(400, lambda: win.on_settings() or False)  # a dialog needs the window mapped

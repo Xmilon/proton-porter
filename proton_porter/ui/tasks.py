@@ -8,7 +8,7 @@ import traceback
 
 from gi.repository import GLib, Gtk
 
-from .. import __version__, compat, steam, update
+from .. import __version__, compat, library, steam, update
 from ..apply import Job, apply_many
 from .jobs import Cancelled, details, plain, run_job
 from .widgets import esc
@@ -39,13 +39,14 @@ class TasksMixin:
                 self.toast("Already up to date")
         self.run_task("Updating Proton Porter", lambda progress: update.update(progress), done)
 
-    def run_task(self, label: str, fn, done, cancellable: bool = False) -> None:
+    def run_task(self, label: str, fn, done, cancellable: bool = False, steam_note: bool = False) -> None:
         """Run fn(progress) off the UI thread behind the progress page; done(result or Exception) runs after.
 
         cancellable: show Cancel; the next progress call then raises Cancelled. Only for work that cleans up
         after itself when interrupted (a test run kills the game, an extraction deletes its folder)."""
         self.root.set_visible_child_name("working")
         self.work_label.set_label(label)
+        self.work_note.set_visible(steam_note)
         self.work_bar.set_fraction(0)
         cancel = threading.Event()
         self.work_cancel.set_visible(cancellable)
@@ -81,6 +82,7 @@ class TasksMixin:
             return
         self.root.set_visible_child_name("working")
         self.work_label.set_label(label)
+        self.work_note.set_visible(True)
 
         def work():
             was = steam.steam_running()
@@ -123,7 +125,8 @@ class TasksMixin:
         self.work_label = Gtk.Label(label="Working…", wrap=True, justify=Gtk.Justification.CENTER)
         self.work_label.add_css_class("title-3")
         self.work_bar = Gtk.ProgressBar()
-        note = Gtk.Label(label="Steam closes for a moment and reopens by itself.", wrap=True)
+        note = self.work_note = Gtk.Label(label="Steam closes for a moment and reopens by itself.", wrap=True,
+                                          visible=False)
         note.add_css_class("dim-label")
         self.work_cancel = Gtk.Button(label="Cancel", halign=Gtk.Align.CENTER, visible=False)
         self.work_cancel.add_css_class("pill")
@@ -135,12 +138,11 @@ class TasksMixin:
 
     def run_jobs(self, jobs: list[Job], notes: list[str] | None = None) -> None:
         """notes: extra lines for the done page (e.g. what was copied before the jobs)."""
-        if steam.game_running():
-            self.error("A game is running", "Close the Steam game first: Steam has to restart to pick up the change.")
-            return
+        wants = any(j.choices.in_steam for j in jobs) and library.steam_ready()
 
         def start():
             self.root.set_visible_child_name("working")
+            self.work_note.set_visible(wants)
             self.work_bar.set_fraction(0)
 
             def progress(msg, frac):
@@ -157,11 +159,11 @@ class TasksMixin:
             run_job(lambda: apply_many(jobs, progress, self.settings.keep_backups, self.settings.reopen_steam),
                     done, self.error)
 
-        if steam.steam_running():
+        if wants and steam.steam_running():
             n = len(jobs)
             self.confirm("Steam will close for a moment",
                          f"Steam only reads its game list at start, so it closes while "
-                         f"{n} game{'s are' if n > 1 else ' is'} added"
+                         f"{n} game{'s are' if n > 1 else ' is'} added to its library"
                          + (" and reopens by itself." if self.settings.reopen_steam else "."),
                          "Continue", start)
         else:
@@ -182,12 +184,12 @@ class TasksMixin:
         lines += [f"    {n}" for n in notes]
         for j, err in failed:
             lines.append(f"✗ {j.choices.name}: {err}")
-        self.done_page.set_title(f"{len(ok)} game{'s' if len(ok) != 1 else ''} added to Steam" if ok
+        self.done_page.set_title(f"{len(ok)} game{'s' if len(ok) != 1 else ''} added" if ok
                                  else "Nothing was added")
         self.done_page.set_icon_name("dialog-warning-symbolic" if failed else "object-select-symbolic")
         collection = jobs[0].choices.collection.strip() if jobs else ""
-        if ok and collection:
-            lines.append(f"\nIn the “{collection}” collection.")
+        if ok and collection and any(r.entry and r.entry.synced for r in ok):
+            lines.append(f"\nIn the “{collection}” collection in Steam.")
         if failed:
             lines.append("\nSteam's files were backed up first (Settings › Backups).")
         self.done_page.set_description(esc("\n".join(lines)))
