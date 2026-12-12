@@ -94,7 +94,7 @@ class Diagnose(unittest.TestCase):
         self.assertEqual(d.findings, [])
 
 
-class Mods(core.Sandbox):
+class Mods(core.SandboxBase):
     def test_detect_and_analyze(self):
         from proton_porter import knowledge
         from proton_porter.analyze import analyze, overrides_string
@@ -112,7 +112,7 @@ class Mods(core.Sandbox):
             self.assertTrue({"id", "name", "detect"} <= set(e), e)
 
 
-class Archives(core.Sandbox):
+class Archives(core.SandboxBase):
     def make_tree(self):
         src = self.tmp / "src/Game"
         (src / "bin").mkdir(parents=True)
@@ -313,7 +313,7 @@ class Archives(core.Sandbox):
         self.assertEqual(list((self.steam / "compatibilitytools.d").iterdir()), [])
 
 
-class Running(core.Sandbox):
+class Running(core.SandboxBase):
     def setUp(self):
         super().setUp()
         from proton_porter import runners
@@ -412,7 +412,7 @@ class Running(core.Sandbox):
         self.assertEqual(rep.attempts[0].result.diagnosis.findings[0].kind, "missing-dll")
 
 
-class Updating(core.Sandbox):
+class Updating(core.SandboxBase):
     def test_check_compares_versions(self):
         from proton_porter import update
         self.assertEqual(update.check("1.1.1", lambda: "1.2.0"), "1.2.0")
@@ -481,6 +481,9 @@ class Updating(core.Sandbox):
 
     def test_games_get_their_own_shader_cache(self):
         from proton_porter import runner, steam
+        from proton_porter.config import Settings
+        Settings().save()  # defaults: recording off
+        self.addCleanup(lambda: Settings().save())
         from proton_porter.runner import RunSpec, build_command
         proton = fake_proton(self.tmp, "P1")
         _cmd, env = build_command(RunSpec(8, self.exe, self.exe.parent, proton, "MESA_SHADER_CACHE_MAX_SIZE=2G %command%"),
@@ -492,13 +495,18 @@ class Updating(core.Sandbox):
         self.assertEqual(env["MESA_SHADER_CACHE_MAX_SIZE"], "2G")  # launch options win
         self.assertEqual(runner.shader_env(8)["MESA_SHADER_CACHE_DIR"], str(base))
         self.assertNotIn("ENABLE_VK_LAYER_VALVE_steam_fossilize_1", env)  # recording is a debug option, off
-        from proton_porter.config import Settings
         st = Settings.load()
         st.record_shaders = True
         st.save()
         _cmd, env = build_command(RunSpec(8, self.exe, self.exe.parent, proton), self.tmp, "t")
         self.assertEqual(env["ENABLE_VK_LAYER_VALVE_steam_fossilize_1"], "1")
+        dump = base / "fozpipelinesv6"
+        for n in range(1, 6):
+            f = dump / f"steamapprun_pipeline_cache.abc.{n}.foz"
+            f.write_bytes(b"x")
+            os.utime(f, (n, n))
         rec = runner.record_env(8)
+        self.assertEqual(sorted(f.name.split(".")[2] for f in dump.glob("*.foz")), ["3", "4", "5"])
         self.assertEqual(rec["ENABLE_VK_LAYER_VALVE_steam_fossilize_1"], "1")
         self.assertTrue(rec["STEAM_FOSSILIZE_DUMP_PATH"].startswith(str(base / "fozpipelinesv6") + "/"))
 
@@ -514,7 +522,7 @@ class Updating(core.Sandbox):
         self.assertEqual(runner.status(runner.steam.LibraryEntry(6, "G", self.exe, self.exe.parent, "", "P1")), "works")
 
 
-class Repacks(core.Sandbox):
+class Repacks(core.SandboxBase):
     def make(self, name="Cool Game [FitGirl Repack]"):
         import hashlib
         d = self.tmp / name
@@ -557,7 +565,7 @@ class Repacks(core.Sandbox):
         self.assertTrue((out / "game.exe").is_file())
 
 
-class Uninstalling(core.Sandbox):
+class Uninstalling(core.SandboxBase):
     def _game(self):
         from proton_porter import steam
         self.games = self.tmp / "home/Games"
@@ -612,7 +620,7 @@ class Uninstalling(core.Sandbox):
         self.assertEqual(uninstall.make_plan(e, self.games, [e]).folder, self.games / "Game-Site.com")
 
 
-class OtherRunners(core.Sandbox):
+class OtherRunners(core.SandboxBase):
     def test_wrapper_roundtrip_and_library(self):
         from proton_porter import runners, steam
         user = steam.users()[0]
@@ -736,7 +744,7 @@ class OtherRunners(core.Sandbox):
         self.assertFalse(prefix.exists())
 
 
-class Helpers(core.Sandbox):
+class Helpers(core.SandboxBase):
     def test_launcher_entry(self):
         from proton_porter import desktop, steam
         user = steam.users()[0]
@@ -798,7 +806,7 @@ class Helpers(core.Sandbox):
         self.assertEqual(doctor.fixes_for(r)[0].env, {"PROTON_USE_WINED3D": "1"})
 
 
-class Emulators(core.Sandbox):
+class Emulators(core.SandboxBase):
     def test_bundle_detected_with_roms(self):
         from proton_porter.analyze import analyze
         d = self.tmp / "Some Game"
@@ -861,7 +869,7 @@ class LogScanParity(unittest.TestCase):
             self.assertEqual(py[key], rust[key], key)
 
 
-class Precompile(core.Sandbox):
+class Precompile(core.SandboxBase):
     """Recorded shaders are replayed once per driver; Skip stops the replay."""
 
     def setUp(self):

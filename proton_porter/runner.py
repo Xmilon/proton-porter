@@ -76,11 +76,22 @@ def parse_launch_options(options: str) -> tuple[dict[str, str], list[str], list[
     return env, wrappers, after
 
 
+RECORDINGS_KEPT = 3
+
+
 def record_env(appid: int) -> dict[str, str]:
     """Turn on Steam's shader recorder (its Vulkan layer, installed with Steam), as Steam does for its own launches,
     so the next Play after a driver update can compile them first (precompile)."""
     dump = steam.steam_root() / "steamapps/shadercache" / str(appid) / "fozpipelinesv6"
     dump.mkdir(parents=True, exist_ok=True)
+    # Each run writes a whole new file per pipeline set (<name>.<hash>.N.foz); keep the newest few of each.
+    # shortcut: older files may hold shaders the newest runs didn't reach; merge them if Steam's merge tool ships.
+    sets: dict[str, list[Path]] = {}
+    for f in dump.glob("steamapprun_pipeline_cache.*.foz"):
+        sets.setdefault(f.name.rsplit(".", 2)[0], []).append(f)
+    for files in sets.values():
+        for old in sorted(files, key=lambda f: f.stat().st_mtime)[:-RECORDINGS_KEPT]:
+            old.unlink(missing_ok=True)
     return {"ENABLE_VK_LAYER_VALVE_steam_fossilize_1": "1",
             "STEAM_FOSSILIZE_DUMP_PATH": str(dump / "steamapprun_pipeline_cache")}
 

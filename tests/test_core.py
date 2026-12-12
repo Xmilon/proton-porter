@@ -34,7 +34,9 @@ def tiny_pe(path: Path, dotnet: bool = False) -> None:
     path.write_bytes(bytes(d))
 
 
-class Sandbox(unittest.TestCase):
+class SandboxBase(unittest.TestCase):
+    """A fake Steam and game in a temp folder; no tests of its own, so subclasses don't repeat them."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.steam = self.tmp / "Steam"
@@ -66,6 +68,8 @@ class Sandbox(unittest.TestCase):
         shutil.rmtree(self.tmp)
         os.environ.pop("PROTON_PORTER_STEAM_ROOT", None)
 
+
+class Sandbox(SandboxBase):
     def test_analyze(self):
         from proton_porter.analyze import analyze, overrides_string
         a = analyze(self.exe, [self.tmp / "Backup"])

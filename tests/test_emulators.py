@@ -93,7 +93,7 @@ except ImportError:  # run from another directory
     from tests import test_core
 
 
-class EmulatorSandbox(test_core.Sandbox):
+class EmulatorSandbox(test_core.SandboxBase):
     def test_emulator_entry_follows_move(self):
         from proton_porter import steam
         from proton_porter.analyze import analyze
