@@ -29,6 +29,7 @@ def _load_cover(pic: Gtk.Picture, art: Path, width: int) -> None:
         return
     if key in _COVERS:
         pic.set_paintable(_COVERS[key])
+        pic.add_css_class("loaded")  # before it is shown: no fade
         return
 
     def work() -> None:
@@ -40,6 +41,7 @@ def _load_cover(pic: Gtk.Picture, art: Path, width: int) -> None:
         def ui() -> bool:
             _COVERS[key] = Gdk.Texture.new_for_pixbuf(pb)
             pic.set_paintable(_COVERS[key])
+            pic.add_css_class("loaded")  # CSS fades it in
             return False
         GLib.idle_add(ui)
     _DECODE.submit(work)
@@ -88,12 +90,12 @@ class LibraryTab:
         refresh.connect("clicked", lambda *_: self.refresh_library())
         show.add_css_class("flat")
         refresh.add_css_class("flat")
-        bar = Gtk.Box(spacing=6)
+        bar = Gtk.Box(spacing=6, css_classes=["library-bar"])
         for w in (search, show, refresh):
             bar.append(w)
 
-        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=8,
-                           row_spacing=12, min_children_per_line=2, max_children_per_line=8, valign=Gtk.Align.START)
+        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=4,
+                           row_spacing=6, min_children_per_line=2, max_children_per_line=8, valign=Gtk.Align.START)
         badges: list[tuple[steam.LibraryEntry, Gtk.Label]] = []
         test = {}  # card -> (entry, emulator), for the filter
         for e, emu in entries:
@@ -110,9 +112,8 @@ class LibraryTab:
         self.library_search = search  # Ctrl+F
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        box.append(bar)
         box.append(grid)
-        empty = Adw.StatusPage(icon_name="applications-games-symbolic",
+        empty = Adw.StatusPage(css_classes=["compact"], icon_name="applications-games-symbolic",
                                title="No games yet" if not entries else "Nothing matches this filter",
                                description="Add a Windows game, a game file for an emulator, or scan a folder."
                                if not entries else "Choose “Everything” to see all your games.")
@@ -127,8 +128,12 @@ class LibraryTab:
         def update_empty() -> None:
             empty.set_visible(not any(filters[show.get_selected()][1](e, emu) for e, emu in entries))
         update_empty()
-        page = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=Adw.Clamp(
-            maximum_size=1200, margin_top=18, margin_bottom=24, margin_start=12, margin_end=12, child=box))
+        # the search bar stays put while the covers scroll under it
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=Adw.Clamp(
+            maximum_size=1200, margin_top=6, margin_bottom=24, margin_start=12, margin_end=12, child=box))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.append(Adw.Clamp(maximum_size=1200, margin_top=12, margin_bottom=6, margin_start=18, margin_end=18, child=bar))
+        page.append(scroller)
         current = getattr(self, "current_game", None) if self.library_stack.get_visible_child_name() == "game" else None
         self.replace(self.library_stack, "list", page)
         again = next(((e, emu) for e, emu in entries if e.appid == current), None)
@@ -166,11 +171,14 @@ class LibraryTab:
         height = width * 3 // 2
         art = self.cover_art(e)
         if art:
-            pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, width_request=width, height_request=height,
-                              can_shrink=True, halign=Gtk.Align.START, valign=Gtk.Align.START, css_classes=["cover"])
+            pic = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True, css_classes=["cover-art"])
             _load_cover(pic, art, width)
-            pic.set_overflow(Gtk.Overflow.HIDDEN)
-            return pic
+            # the clamp keeps the 2x-decoded texture from widening the card; its tile shows until the cover fades in
+            tile = Adw.Clamp(orientation=Gtk.Orientation.HORIZONTAL, maximum_size=width, tightening_threshold=width,
+                             width_request=width, height_request=height, halign=Gtk.Align.START,
+                             valign=Gtk.Align.START, child=pic, css_classes=["cover", "cover-blank"])
+            tile.set_overflow(Gtk.Overflow.HIDDEN)
+            return tile
         icon = self.icon_file(e)
         image = Gtk.Image(file=str(icon), pixel_size=width // 2) if icon \
             else Gtk.Image(icon_name="applications-games-symbolic", pixel_size=width // 3)
@@ -179,28 +187,24 @@ class LibraryTab:
                         halign=Gtk.Align.START, valign=Gtk.Align.START, css_classes=["cover", "cover-blank"])
         frame.set_overflow(Gtk.Overflow.HIDDEN)
         frame.append(image)
-        # the name on the tile, like box art, so a cover without art still says what it is
-        frame.append(Gtk.Label(label=e.name, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, lines=3,
-                               ellipsize=Pango.EllipsizeMode.END, justify=Gtk.Justification.CENTER,
-                               max_width_chars=1, hexpand=True, margin_start=10, margin_end=10, margin_bottom=14,
-                               css_classes=["cover-name"]))
         return frame
 
     def game_card(self, e: steam.LibraryEntry, emu: emulators.ShortcutEmulator | None,
                   runs_with: str) -> tuple[Gtk.Widget, Gtk.Label]:
         """A clickable cover with the status pill on it (filled in later); the name goes under real cover art."""
-        width = 140
+        width = 150
         art = Gtk.Overlay(child=self.cover(e, width))
         badge = Gtk.Label(visible=False, halign=Gtk.Align.START, valign=Gtk.Align.START, margin_start=6,
                           margin_top=6, css_classes=["badge"])
         art.add_overlay(badge)
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=width)
         inner.append(art)
-        if self.cover_art(e):  # the box-art fallback already shows the name on the tile
-            inner.append(Gtk.Label(label=e.name, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1,
-                                   css_classes=["card-title"]))
         sub = f"{emu.entry['system']} · {emulators.short_name(emu.entry)}" if emu else runs_with
-        button = Gtk.Button(child=inner, tooltip_text=e.name, css_classes=["game-card"])  # the search matches the tooltip
+        inner.append(Gtk.Label(label=e.name, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1,
+                               css_classes=["card-title"]))
+        inner.append(Gtk.Label(label=sub, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1,
+                               css_classes=["card-sub"]))
+        button = Gtk.Button(child=inner, tooltip_text=e.name, halign=Gtk.Align.CENTER, css_classes=["game-card"])  # the search matches the tooltip
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{e.name}, {sub}"])
         button.connect("clicked", lambda *_: self.show_game(e, emu))
         return button, badge
@@ -231,12 +235,14 @@ class LibraryTab:
         self.hero_top = top
         icon = self.icon_file(e)
         if self.cover_art(e) or not icon:
-            top.append(self.cover(e, 150))
+            hero_cover = self.cover(e, 150)
+            hero_cover.add_css_class("hero-cover")
+            top.append(hero_cover)
         else:  # no cover art: the icon alone, not a mostly empty tile
             top.append(Gtk.Image(file=str(icon), pixel_size=112, halign=Gtk.Align.START, valign=Gtk.Align.END))
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.END, hexpand=True)
         title = Gtk.Label(label=e.name, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
-                          css_classes=["title-1"])
+                          css_classes=["hero-title"])
         info.append(title)
         meta = Gtk.Box(spacing=8)
         badge = Gtk.Label(visible=False, valign=Gtk.Align.CENTER, css_classes=["badge"])

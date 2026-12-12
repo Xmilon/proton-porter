@@ -47,7 +47,9 @@ class App(Adw.Application):
                 e = next(x for x in steam.library(win.user) if x.name == view[5:])
                 win.show_game(e, emulators.for_shortcut(e.exe, e.launch_options))
             elif view == "settings":
-                win.on_settings()
+                GLib.timeout_add(400, lambda: win.on_settings() or False)  # a dialog needs the window mapped
+            elif view == "report":
+                GLib.timeout_add(400, lambda: win.report_problem("Crash on start", "It closes right after Play.") or False)
             elif view.startswith("add:"):
                 win.load(Path(view[4:]))
             elif view == "welcome":
@@ -56,8 +58,11 @@ class App(Adw.Application):
                 win.guide_window.present()
             elif view == "guide":
                 win.on_guide()
-            GLib.timeout_add(int(os.environ.get("PROTON_PORTER_SNAPSHOT_DELAY", "3000")),
-                             lambda: render_png(getattr(win, "guide_window", None) or win, shot))
+            def snap() -> bool:
+                render_png(getattr(win, "guide_window", None) or win, shot)
+                self.quit()  # one shot per run, so a script does not wait for the timeout
+                return False
+            GLib.timeout_add(int(os.environ.get("PROTON_PORTER_SNAPSHOT_DELAY", "3000")), snap)
         return win
 
     def on_open(self, _app, files, *_):

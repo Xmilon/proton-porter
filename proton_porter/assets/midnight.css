@@ -1,0 +1,14 @@
+/* Midnight: the dark style on pure black, so OLED pixels switch off. Loaded only while that theme is chosen. */
+@define-color window_bg_color #000000;
+@define-color window_fg_color #e6e6e6;
+@define-color view_bg_color #000000;
+@define-color view_fg_color #e6e6e6;
+@define-color headerbar_bg_color #000000;
+@define-color headerbar_backdrop_color #000000;
+@define-color headerbar_shade_color alpha(white, 0.10);
+@define-color card_bg_color #0f0f11;
+@define-color card_shade_color alpha(black, 0.5);
+@define-color dialog_bg_color #0a0a0b;
+@define-color popover_bg_color #131315;
+@define-color sidebar_bg_color #000000;
+@define-color sidebar_backdrop_color #000000;

@@ -51,8 +51,44 @@ def load_css() -> None:
                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
+THEMES = [("system", "System"), ("light", "Light"), ("dark", "Dark"), ("midnight", "Midnight")]
+_midnight: Gtk.CssProvider | None = None
+
+
+def apply_theme(name: str) -> None:
+    """System follows the desktop; Light and Dark force a scheme; Midnight is Dark on pure black (assets/midnight.css,
+    loaded only while chosen). Takes effect at once, in every open window."""
+    global _midnight
+    scheme = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK,
+              "midnight": Adw.ColorScheme.FORCE_DARK}.get(name, Adw.ColorScheme.DEFAULT)
+    Adw.StyleManager.get_default().set_color_scheme(scheme)
+    display = Gdk.Display.get_default()
+    if name == "midnight" and _midnight is None:
+        _midnight = Gtk.CssProvider()
+        _midnight.load_from_string(asset_bytes("midnight.css").decode())
+        Gtk.StyleContext.add_provider_for_display(display, _midnight, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+    elif name != "midnight" and _midnight is not None:
+        Gtk.StyleContext.remove_provider_for_display(display, _midnight)
+        _midnight = None
+    for win in Gtk.Window.list_toplevels():
+        (win.add_css_class if name == "midnight" else win.remove_css_class)("theme-midnight")
+
+
 def open_uri(uri: str) -> None:
     Gio.AppInfo.launch_default_for_uri(uri, None)
+
+
+def open_web(uri: str, parent: Gtk.Window | None = None) -> None:
+    """Open a link in the default browser: Gtk.UriLauncher (GTK 4.10+, goes through the portal), else Gio."""
+    if hasattr(Gtk, "UriLauncher"):
+        def done(launcher, res):
+            try:
+                launcher.launch_finish(res)
+            except GLib.Error:
+                open_uri(uri)  # no portal or no handler: let Gio try
+        Gtk.UriLauncher.new(uri).launch(parent, None, done)
+    else:
+        open_uri(uri)
 
 
 def open_path(path: Path) -> None:

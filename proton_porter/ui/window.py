@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from importlib import resources
 from pathlib import Path
 from typing import Callable
@@ -11,9 +12,10 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from .. import __version__, compat, config, runners, steam
 from ..analyze import Analysis, default_search_roots
 from ..config import MAKER, MAKER_URL, REPO_URL, Settings
-from .widgets import APP_ID, esc, install_app_icon, open_uri
+from .widgets import APP_ID, apply_theme, esc, install_app_icon, open_uri
 from .add import AddTab
 from .library import LibraryTab
+from . import report as report_dialog
 from .roms import RomTab
 from .scan import ScanTab
 from .settings import SettingsDialog
@@ -28,6 +30,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         install_app_icon()
         self.set_size_request(360, 360)  # Steam Deck and small windows
         self.settings = Settings.load()
+        apply_theme(os.environ.get("PROTON_PORTER_THEME") or self.settings.theme)  # the env var is for screenshots
         self.analysis: Analysis | None = None
         self.protons = steam.protons()
         self.runners = runners.all_runners()  # Protons + System Wine + Native Linux
@@ -37,7 +40,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
             self.users = []
 
         # Root: the tabbed UI, or a full-window progress / result page.
-        self.root = Gtk.Stack()
+        self.root = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
         self.toasts = Adw.ToastOverlay(child=self.root)
         self.set_content(self.toasts)
 
@@ -68,6 +71,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         menu = Gio.Menu()
         menu.append("Compatibility guide", "win.guide")
         menu.append("Check for updates", "win.update")
+        menu.append("Report a problem…", "win.report")
         menu.append("Settings", "win.settings")
         menu.append(f"{MAKER} on GitHub", "win.github")
         menu.append("About Proton Porter", "win.about")
@@ -76,6 +80,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         view.set_content(self.tabs)
         for name, cb in (("settings", self.on_settings), ("about", self.on_about),
                          ("update", lambda *_: self.check_update(True)),
+                         ("report", lambda *_: self.report_problem()),
                          ("guide", self.on_guide),
                          ("add-game", lambda *_: self.tabs.set_visible_child_name("add")),
                          ("scan", lambda *_: self.tabs.set_visible_child_name("scan")),
@@ -87,13 +92,13 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         app.set_accels_for_action("win.add-game", ["<Control>o", "<Control>n"])
         app.set_accels_for_action("win.scan", ["<Control><Shift>o"])
 
-        self.add_stack = Gtk.Stack()
+        self.add_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160)
         self.add_stack.add_named(self.welcome_page(), "welcome")
         self.tabs.add_titled_with_icon(self.add_stack, "add", "Add game", "list-add-symbolic")
-        self.scan_stack = Gtk.Stack()
+        self.scan_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160)
         self.scan_stack.add_named(self.scan_intro(), "intro")
         self.tabs.add_titled_with_icon(self.scan_stack, "scan", "Scan folder", "system-search-symbolic")
-        self.library_stack = Gtk.Stack()
+        self.library_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180)
         self.tabs.add_titled_with_icon(self.library_stack, "library", "Library", "view-grid-symbolic")
         self.library_stack.connect("notify::visible-child-name", lambda *_: self.update_back())
         self.tabs.connect("notify::visible-child-name", lambda *_: self.on_page_changed())
@@ -181,6 +186,7 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         alert = compat.AlertDialog(heading=heading, body=body)
         if details:
             alert.add_response("copy", "Copy details")
+            alert.add_response("report", "Report…")
         alert.add_response("ok", "OK")
         alert.set_default_response("ok")
         if fix:
@@ -191,10 +197,22 @@ class Window(AddTab, RomTab, ScanTab, LibraryTab, TasksMixin, Adw.ApplicationWin
         def respond(_a, r):
             if r == "copy":
                 self.get_clipboard().set(f"{heading}\n\n{body}\n\n{details}")
+            elif r == "report":  # the heading and message only, never the log or traceback
+                self.report_problem(heading, body)
             elif r == "fix" and fix:
                 fix[1]()
         alert.connect("response", respond)
         alert.present(self)
+
+    def report_problem(self, title: str = "", what: str = "") -> None:
+        """The report form; adds the Proton of the game page that is open, if any."""
+        proton = ""
+        if self.user and self.tabs.get_visible_child_name() == "library" \
+                and self.library_stack.get_visible_child_name() == "game":
+            names = {t.internal: t.display for t in self.runners}
+            e = next((x for x in steam.library(self.user) if x.appid == getattr(self, "current_game", None)), None)
+            proton = names.get(e.tool, e.tool) if e else ""
+        report_dialog.present(self, title, what, proton)
 
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=text))

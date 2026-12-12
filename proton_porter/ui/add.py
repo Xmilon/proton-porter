@@ -17,7 +17,7 @@ class AddTab:
     # ------------------------------------------------------------- add tab
 
     def welcome_page(self) -> Gtk.Widget:
-        page = Adw.StatusPage(icon_name=APP_ID, title="Add a Windows game",
+        page = Adw.StatusPage(css_classes=["compact"], icon_name=APP_ID, title="Add a Windows game",
                               description="Pick what you have, or drop it anywhere in this window. "
                                           "Proton Porter works out the fixes and adds it to Steam.")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
