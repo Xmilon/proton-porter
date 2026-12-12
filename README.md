@@ -49,7 +49,10 @@ Steam, and when a game won't start it reads the Proton log and tells you why.
   (see [below](#shader-compiling-and-stutter)).
 - A [compatibility guide](proton_porter/data/guide.md) in the menu, and update checks.
 
-Steam rewrites its settings from memory, so Proton Porter closes Steam for a moment and reopens it.
+**Steam is optional.** Proton Porter keeps its own game list and starts games itself, so adding, playing,
+testing and changing settings never touch Steam. With Steam installed, each game can also appear in the
+Steam library ("In the Steam library", then **Sync now**). Steam rewrites its settings from memory, so only
+a sync closes Steam for a moment and reopens it, once for all pending games.
 It first backs up `shortcuts.vdf`, `config.vdf` and the collections file to
 `~/.local/state/proton-porter/backups/<date>`; Settings has a Restore button.
 
