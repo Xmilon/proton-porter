@@ -6,7 +6,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from .. import compat, emulators, runners, steam
+from .. import compat, emulators, library, runners, steam
 from ..analyze import Analysis, overrides_string, scan_folder
 from ..apply import Choices, Job
 from .jobs import details, plain, run_job
@@ -54,7 +54,7 @@ class ScanTab:
         run_job(lambda: (scan_folder(folder, roots), emulators.resolve(emulators.scan_roms(folder))), done, self.error)
 
     def show_scan(self, folder: Path, found: list[tuple[Analysis, bool]], roms=()) -> None:
-        known = {e.exe for e in steam.library(self.user)} if self.user else set()
+        known = {e.exe for e in library.entries()}
         page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(title=esc(folder.name or folder),
                                      description=f"{len(found)} program(s) found. Likely games are ticked; check the rest." if found else "")

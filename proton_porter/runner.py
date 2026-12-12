@@ -339,20 +339,10 @@ def latest_report(entry: steam.LibraryEntry) -> tuple[str, Path | None]:
     return "\n".join(lines), (log.parent if log else entry.start_dir)
 
 
-def find_entry(user: steam.SteamUser, query: str) -> steam.LibraryEntry:
-    """A library game by appid or (part of) its name."""
-    entries = steam.library(user)
-    if query.isdigit():
-        for e in entries:
-            if e.appid == int(query):
-                return e
-    exact = [e for e in entries if e.name.lower() == query.lower()]
-    part = [e for e in entries if query.lower() in e.name.lower()]
-    hits = exact or part
-    if len(hits) != 1:
-        names = ", ".join(e.name for e in (hits or entries))
-        raise LookupError(f"{'No game' if not hits else 'Several games'} match “{query}”. Have: {names}")
-    return hits[0]
+def find_entry(query: str) -> steam.LibraryEntry:
+    """A library game by id or (part of) its name."""
+    from . import library
+    return library.find(query)
 
 
 def _alive(pid: int) -> bool:

@@ -7,7 +7,7 @@ import time
 import sys
 from pathlib import Path
 
-from . import __version__, steam
+from . import __version__, library, steam
 from .analyze import analyze, overrides_string
 from .apply import Choices, Job, apply_many, describe, parse_env
 from .config import Settings
@@ -165,7 +165,7 @@ def _main(argv: list[str] | None = None) -> int:
     if a.cmd in ("add-rom", "scan-roms"):
         return _roms(a)
     if a.cmd == "list":
-        for e in steam.library(steam.users()[0]):
+        for e in library.entries():
             print(f"{e.appid:<11} {e.name:30} {e.tool or '-':20} {e.exe}")
         return 0
     if a.cmd in ("mods", "diagnose", "test", "retry", "install-archive", "install-proton", "update", "play", "logs", "install-repack", "uninstall", "set-runner", "fix", "launcher", "steam-log"):
@@ -394,7 +394,7 @@ def _extra(a) -> int:
             target = Path(a.target)
             appid: int | str = "<appid>"
             if not target.is_file():
-                e = runner.find_entry(users[0], a.target)
+                e = runner.find_entry(a.target)
                 appid, target = e.appid, runner.latest_log(e.appid)
                 if target is None:
                     print(f"No log for {e.name}. Run: proton-porter test {a.target}", file=sys.stderr)
@@ -403,7 +403,7 @@ def _extra(a) -> int:
             for line in diagnose.parse_file(target, appid).summary():
                 print(f"  {line}")
             return 0
-        entry = runner.find_entry(users[0], a.game)
+        entry = runner.find_entry(a.game)
         from . import runners
         tools = runners.all_runners()
         workspace = getattr(a, "workspace", None)
@@ -460,7 +460,7 @@ def _extra(a) -> int:
             return 0
         if a.cmd == "uninstall":
             from . import uninstall
-            plan = uninstall.make_plan(entry, Path(s.games_dir).expanduser(), steam.library(users[0]))
+            plan = uninstall.make_plan(entry, Path(s.games_dir).expanduser(), library.entries())
             print(f"Uninstall {entry.name}:")
             print(plan.describe(a.remove_prefix))
             if not a.yes:

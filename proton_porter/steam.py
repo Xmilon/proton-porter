@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import vdf
@@ -396,7 +396,10 @@ def collections(user: SteamUser) -> list[str]:
 # ------------------------------------------------------------------- prefixes
 
 def prefix_dir(appid: int) -> Path:
-    return steam_root() / "steamapps/compatdata" / str(appid)
+    """The game's Proton folder: where Proton Porter's list put it, else Steam's compatdata/<appid>."""
+    from . import library  # local: library imports this module
+    own = library.prefix_of(appid)
+    return Path(own) if own else steam_root() / "steamapps/compatdata" / str(appid)
 
 
 def reset_prefix(appid: int) -> None:
@@ -404,12 +407,23 @@ def reset_prefix(appid: int) -> None:
     shutil.rmtree(prefix_dir(appid), ignore_errors=True)
 
 
-def create_prefix(proton: Proton, appid: int, timeout: int = 300) -> Path:
+def client_root() -> Path:
+    """What Proton gets as STEAM_COMPAT_CLIENT_INSTALL_PATH: Steam's folder, or a stand-in when Steam isn't installed
+    (Proton-GE accepts any folder)."""
+    try:
+        return steam_root()
+    except FileNotFoundError:
+        d = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "proton-porter/client"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+
+def create_prefix(proton: Proton, appid: int, compat: Path | None = None, timeout: int = 300) -> Path:
     """Build the Wine prefix the game will use, without starting the game."""
-    compat = prefix_dir(appid)
+    compat = compat or prefix_dir(appid)
     compat.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, STEAM_COMPAT_DATA_PATH=str(compat),
-               STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam_root()), SteamGameId=str(appid), SteamAppId="0")
+               STEAM_COMPAT_CLIENT_INSTALL_PATH=str(client_root()), SteamGameId=str(appid), SteamAppId="0")
     env.pop("PROTON_LOG", None)
     subprocess.run([str(proton.path / "proton"), "run", "wineboot", "-u"], env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
@@ -423,6 +437,7 @@ def create_prefix(proton: Proton, appid: int, timeout: int = 300) -> Path:
 
 @dataclass
 class LibraryEntry:
+    """One game. `appid` is its id everywhere (Proton Porter's list, prefix, logs, and the Steam shortcut if synced)."""
     appid: int
     name: str
     exe: Path
@@ -430,6 +445,14 @@ class LibraryEntry:
     launch_options: str
     tool: str
     icon: str = ""
+    prefix: str = ""  # STEAM_COMPAT_DATA_PATH; "" = Steam's compatdata/<appid>
+    extra_env: dict[str, str] = field(default_factory=dict)
+    cover: str = ""
+    last_played: float = 0.0
+    steam_appid: int | None = None  # set once the game has a Steam shortcut
+    in_steam: bool = False  # wanted in the Steam library
+    synced: bool = False  # the Steam shortcut starts it through `proton-porter run`
+    collection: str = ""
 
 
 def _backups_root() -> Path:
@@ -466,8 +489,10 @@ def library(user: SteamUser) -> list[LibraryEntry]:
             exe, start, tool = real, real.parent, runners.WINE
         elif not tool and runners.is_native(exe):
             tool = runners.NATIVE
+        grid = grid_dir(user)
+        cover = next((str(p) for ext in ("png", "jpg", "jpeg") if (p := grid / f"{appid}p.{ext}").is_file()), "")
         out.append(LibraryEntry(appid, get("AppName"), exe, start, get("LaunchOptions"), tool,
-                                str(get("icon")).strip('"')))
+                                str(get("icon")).strip('"'), cover=cover, steam_appid=appid, in_steam=True))
     out.sort(key=lambda x: x.name.lower())
     return out
 

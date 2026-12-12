@@ -6,7 +6,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from .. import archive, compat, emulators, repack, runners, steam
+from .. import archive, compat, emulators, library, repack, runners, steam
 from ..analyze import Analysis, DllChoice, SaveCandidate, analyze, overrides_string, verdict
 from ..apply import Choices, Job, describe, parse_env
 from .jobs import details, plain, run_job
@@ -218,7 +218,7 @@ class AddTab:
             g.add(alt)
         self.name_row = Adw.EntryRow(title="Name in Steam", text=a.name)
         g.add(self.name_row)
-        if self.user and any(e.exe == a.exe for e in steam.library(self.user)):
+        if any(e.exe == a.exe for e in library.entries()):
             g.add(Adw.ActionRow(title="Already in Steam", subtitle="Adding it again updates the existing entry."))
         page.add(g)
 

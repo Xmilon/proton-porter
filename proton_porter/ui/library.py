@@ -11,7 +11,7 @@ from pathlib import Path
 
 from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from .. import analyze, compat, desktop, doctor, emulators, precompile, runner, runners, steam, uninstall
+from .. import analyze, compat, desktop, doctor, emulators, library, precompile, runner, runners, steam, uninstall
 from ..apply import data_dir
 from .jobs import details, plain, run_job
 from .widgets import esc, open_path, tool_installed
@@ -64,11 +64,7 @@ class LibraryTab:
     def refresh_library(self) -> None:
         """Home: every non-Steam game as a cover card with a status badge, with search and filters.
         A card opens the game's page; when that page was open it is rebuilt for the same game."""
-        if not self.user:
-            self.replace(self.library_stack, "list", Adw.StatusPage(
-                title="No Steam account found", description="Open Steam and log in once, then press Refresh."))
-            return
-        entries = [(e, emulators.for_shortcut(e.exe, e.launch_options)) for e in steam.library(self.user)]
+        entries = [(e, emulators.for_shortcut(e.exe, e.launch_options)) for e in library.entries()]
         names = {t.internal: t.display for t in self.runners}
         runs_with = lambda e: names.get(e.tool, e.tool) or "No Proton set"  # noqa: E731
         # Filter choices: (label, test); the label is what is remembered.
@@ -620,7 +616,7 @@ class LibraryTab:
 
     def uninstall_game(self, e: steam.LibraryEntry) -> None:
         """Run the game's uninstaller or move its folder to the Trash, then remove it from Steam."""
-        plan = uninstall.make_plan(e, Path(self.settings.games_dir).expanduser(), steam.library(self.user))
+        plan = uninstall.make_plan(e, Path(self.settings.games_dir).expanduser(), library.entries())
         prefix_check = Gtk.CheckButton(label="Also move its Proton folder to the Trash (it may hold saves)",
                                        sensitive=plan.prefix is not None)
         body = Gtk.Label(label=plan.describe(False), wrap=True, xalign=0)
