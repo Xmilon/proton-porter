@@ -1,6 +1,6 @@
 # Maintainer: Xmilon
 pkgname=proton-porter
-pkgver=1.4.1
+pkgver=1.4.2
 pkgrel=1
 pkgdesc="Add Windows games to Steam with Proton: loader DLLs, saves, collections sorted out"
 arch=(x86_64)
