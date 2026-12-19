@@ -237,6 +237,13 @@ def extract(archive: Path, dest: Path, password: str = "", progress: Progress = 
     return entries
 
 
+def _has_game(folder: Path) -> bool:
+    try:
+        return folder.is_dir() and any(folder.rglob("*.exe"))
+    except OSError:
+        return False
+
+
 def top_folder(dest: Path) -> Path:
     """The game folder inside an extracted archive: the single top-level folder if there is one."""
     items = [p for p in dest.iterdir()]
@@ -258,9 +265,15 @@ def install_game_archive(archive: Path, games_dir: Path, progress: Progress = la
     shutil.rmtree(stage, ignore_errors=True)
     try:
         extract(archive, stage, password, progress)
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)  # nothing usable in a failed extraction
+    except ArchiveError:
+        shutil.rmtree(stage, ignore_errors=True)
         raise
+    except BaseException:
+        # Not a format/integrity error (e.g. cancelled during verification).
+        # If extraction left game files, keep them instead of deleting a good extraction.
+        if not _has_game(stage):
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
     inner = top_folder(stage)
     if inner != stage:
         dest = games_dir / inner.name

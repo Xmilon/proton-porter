@@ -126,7 +126,7 @@ class AddTab:
                 return
             from ..analyze import best_exe
             exe = best_exe(res)
-            self.toast(f"Extracted and verified {res.name}")
+            self.toast(f"Extracted {res.name}")
             if exe:
                 self.load(exe)
             else:

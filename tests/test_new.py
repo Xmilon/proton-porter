@@ -175,6 +175,21 @@ class Archives(core.SandboxBase):
             archive.verify = orig
         self.assertEqual(list((self.tmp / "Games").iterdir()), [])
 
+    def test_cancelled_verify_keeps_extracted_game(self):
+        from proton_porter import archive
+        src = self.make_tree()
+        t = self.tmp / "Game.tar.gz"
+        with tarfile.open(t, "w:gz") as tf:
+            tf.add(src, arcname="Game")
+        orig = archive.verify
+        archive.verify = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("cancelled"))
+        try:
+            folder = archive.install_game_archive(t, self.tmp / "Games")
+        finally:
+            archive.verify = orig
+        self.assertEqual(folder, self.tmp / "Games/Game")
+        self.assertTrue((folder / "bin/game.exe").is_file())
+
     def test_tar_without_data_filter(self):
         import tarfile as tf_mod
         from proton_porter import archive
@@ -745,6 +760,15 @@ class OtherRunners(core.SandboxBase):
         self.assertTrue(prefix.is_dir())
         self.assertTrue(repack.adopt_prefix(root / "bin/x64", self.tmp / "compat/3", wine=False))  # exe below it
         self.assertFalse(prefix.exists())
+
+    def test_installed_folder_read_from_prefix_registry(self):
+        from proton_porter import repack
+        prefix = repack.installer_prefix("Z")
+        game = self.tmp / "Elsewhere/Z"
+        game.mkdir(parents=True)
+        (prefix / "pfx").mkdir(parents=True)
+        (prefix / "pfx/system.reg").write_text('"Inno Setup: App Path"="Z:' + str(game).replace("/", "\\\\") + '"\n')
+        self.assertEqual(repack._installed_folder(prefix), game)
 
     def test_closed_installer_prefix_found_without_marker_and_flagged(self):
         from proton_porter import repack
