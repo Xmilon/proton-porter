@@ -12,6 +12,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -401,7 +402,43 @@ def stop(token: str) -> None:
     _kill_token(token)
 
 
+WALLPAPER = "owed.service"  # Omarchy's live wallpaper: its renderer keeps about 1 GB of video memory, even paused
+# shortcut: counts games in this process only; a second Proton Porter process playing at once may restart it early.
+_wallpaper = {"games": 0, "stopped": False}
+_wallpaper_lock = threading.Lock()
+
+
+def _hold_wallpaper(start_game: bool) -> None:
+    """Stop the live wallpaper while any game plays (setting stop_wallpaper); start it again after the last one."""
+    if not config.Settings.load().stop_wallpaper or not shutil.which("systemctl"):
+        return
+    with _wallpaper_lock:
+        _wallpaper["games"] += 1 if start_game else -1
+        try:
+            if start_game and _wallpaper["games"] == 1:
+                active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", WALLPAPER], timeout=10)
+                if active.returncode == 0:
+                    subprocess.run(["systemctl", "--user", "stop", WALLPAPER], timeout=30)
+                    _wallpaper["stopped"] = True
+            elif not start_game and _wallpaper["games"] <= 0:
+                _wallpaper["games"] = 0
+                if _wallpaper["stopped"]:
+                    subprocess.run(["systemctl", "--user", "start", WALLPAPER], timeout=30)
+                    _wallpaper["stopped"] = False
+        except (OSError, subprocess.SubprocessError):
+            pass  # the wallpaper is a nicety; never block a game on it
+
+
 def play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20, token: str = "") -> RunResult:
+    """Run the game until it ends; see _play. The live wallpaper is stopped meanwhile when the setting is on."""
+    _hold_wallpaper(True)
+    try:
+        return _play(spec, poll, keep_logs, token)
+    finally:
+        _hold_wallpaper(False)
+
+
+def _play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20, token: str = "") -> RunResult:
     """Run the game until it ends, with a Proton log. The log is kept only if it crashed
     (non-zero exit, or a crash in the log); a clean exit deletes it. Blocks. Pass `token` to stop() it."""
     from . import library

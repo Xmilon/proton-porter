@@ -798,6 +798,29 @@ class Helpers(core.SandboxBase):
         self.assertTrue(desktop.remove(e.appid))
         self.assertFalse(desktop.exists(e.appid))
 
+    def test_wallpaper_stopped_while_playing(self):
+        from unittest import mock
+        from proton_porter import config, runner
+        calls = []
+
+        def fake_run(cmd, **_kw):
+            calls.append(cmd[2])
+            return mock.Mock(returncode=0)
+        on = config.Settings(stop_wallpaper=True)
+        with mock.patch.object(config.Settings, "load", return_value=on), \
+                mock.patch.object(runner.subprocess, "run", fake_run), mock.patch.object(runner.shutil, "which", return_value="x"):
+            runner._hold_wallpaper(True)
+            runner._hold_wallpaper(True)  # a second game: nothing more to stop
+            runner._hold_wallpaper(False)
+            self.assertEqual(calls, ["is-active", "stop"])
+            runner._hold_wallpaper(False)  # the last game ended
+            self.assertEqual(calls, ["is-active", "stop", "start"])
+        with mock.patch.object(config.Settings, "load", return_value=config.Settings()), \
+                mock.patch.object(runner.subprocess, "run", fake_run):
+            runner._hold_wallpaper(True)
+            runner._hold_wallpaper(False)
+            self.assertEqual(len(calls), 3)  # setting off: never touched
+
     def test_vram_saving_options(self):
         from proton_porter import runner
         on = runner.with_vram_saving('A=1 %command% -x', True)

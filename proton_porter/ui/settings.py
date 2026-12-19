@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -112,6 +113,12 @@ class SettingsDialog(compat.PreferencesDialog):
         self.gamemode = Adw.SwitchRow(title="GameMode", subtitle="CPU performance mode" if has_gm else "Not installed",
                                       active=s.gamemode, sensitive=has_gm)
         lg.add(self.gamemode)
+        has_owe = bool(shutil.which("owe"))
+        self.wallpaper = Adw.SwitchRow(
+            title="Stop the live wallpaper while playing",
+            subtitle="Gives the game about 1 GB more video memory; the wallpaper comes back when you quit"
+            if has_owe else "No live wallpaper found", active=s.stop_wallpaper and has_owe, sensitive=has_owe)
+        lg.add(self.wallpaper)
         self.log = Adw.SwitchRow(title="Proton log", subtitle=esc("~/steam-<appid>.log"), active=s.proton_log)
         lg.add(self.log)
         self.env = Adw.EntryRow(title="Extra variables for every game", text=s.extra_env)
@@ -263,6 +270,7 @@ class SettingsDialog(compat.PreferencesDialog):
         s.overlay = self.overlay.get_active()
         s.mangohud = self.mango.get_active()
         s.gamemode = self.gamemode.get_active()
+        s.stop_wallpaper = self.wallpaper.get_active()
         s.proton_log = self.log.get_active()
         s.record_shaders = self.record.get_active()
         try:

@@ -53,6 +53,7 @@ class Settings:
     repack_check_md5: bool = True  # check compressed-installer .bin files against their MD5 list first
     repack_use_wine: bool = False  # run compressed installers with the system's Wine instead of Proton
     theme: str = "system"  # system | light | dark | midnight
+    stop_wallpaper: bool = False  # stop Omarchy's live wallpaper (owed) while a game plays: frees ~1 GB of video memory
     record_shaders: bool = False  # debug: Steam's shader recorder on Play; adds a recording file every run
 
     @classmethod
