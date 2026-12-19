@@ -341,18 +341,25 @@ class LibraryTab:
                             and self.toggle_dx11(e, r.get_active()))
                 settings.add_row(row)
 
+        cap_slot = Adw.ExpanderRow(title="Limit texture memory", show_enable_switch=True, visible=False,
+                                   subtitle="Unreal game: caps how much video memory textures may take")
+        settings.add_row(cap_slot)  # filled in once the exe and the card are known
+
         def tips_scan():  # reads the exe, so it runs in the background
-            return analyze.vram_tip(e.exe, analyze.gpu_vram_mb()), analyze.unreal_dx12(e.exe)
+            vram = analyze.gpu_vram_mb()
+            return analyze.vram_tip(e.exe, vram), analyze.unreal_dx12(e.exe), analyze.is_unreal(e.exe), vram
 
         def tips_ready(res) -> None:
             if isinstance(res, Exception) or self.current_game != e.appid:
                 return
-            tip, dx12 = res
+            tip, dx12, unreal, vram = res
+            if unreal:
+                self.texture_cap_rows(e, cap_slot, vram)
             vram_row.set_visible(dx12 or vram_on)
             if tip is None:
                 return
             title, text = tip
-            tip_row.set_title(esc(title))
+            tip_row.set_title(esc(f"Recommended: {title}"))  # not the switch's own title, so it isn't mistaken for one
             tip_row.set_subtitle(esc(text + (" It's on for this game." if vram_on else "")))
             tip_row.set_visible(True)
             if not vram_on and not library.tips_dismissed(e.appid):
@@ -653,6 +660,51 @@ class LibraryTab:
         close.connect("clicked", dismiss)
         turn_on.connect("clicked", lambda *_: (dismiss(), self.toggle_vram(e, True)))
         return card
+
+    def texture_cap_rows(self, e: steam.LibraryEntry, row: Adw.ExpanderRow, vram_mb: int | None) -> None:
+        """The texture memory limit: a switch with a slider under it, marked at the value suggested for this card.
+        Saved a moment after the slider stops, so dragging doesn't rebuild the page."""
+        suggested = analyze.suggested_texture_cap(vram_mb)
+        current = runner.texture_cap(e.launch_options)
+        card = f"your {vram_mb / 1024:.0f} GB card" if vram_mb else "an 8 GB card"
+        top = max(suggested + 1000, ((vram_mb or 8192) - 1500) // 250 * 250)
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1000, top, 250)
+        scale.set_value(current or suggested)
+        scale.set_hexpand(True)
+        scale.set_draw_value(False)
+        scale.add_mark(suggested, Gtk.PositionType.BOTTOM, "Suggested")
+        scale.update_property([Gtk.AccessibleProperty.LABEL], ["Texture memory limit in megabytes"])
+        value = Gtk.Label(width_chars=8, xalign=1, css_classes=["numeric", "heading"])
+        slider = Adw.ActionRow(title=f"Suggested for {card}: {suggested} MB",
+                               subtitle="Lower uses less video memory; textures far away may look a bit softer")
+        body = Gtk.Box(spacing=12, margin_top=6, margin_bottom=6, margin_start=12, margin_end=12)
+        body.append(scale)
+        body.append(value)
+        row.add_row(slider)
+        row.add_row(Gtk.ListBoxRow(child=body, activatable=False))
+        row.set_enable_expansion(current is not None)
+        row.set_expanded(current is not None)
+        row.set_visible(True)
+        state = {"entry": e, "timer": 0}
+
+        def save() -> bool:
+            state["timer"] = 0
+            mb = int(scale.get_value()) if row.get_enable_expansion() else None
+            new = runner.with_texture_cap(state["entry"].launch_options, mb)
+            if new != state["entry"].launch_options:
+                state["entry"] = library.update(state["entry"], launch_options=new)
+                self.toast(f"Textures limited to {mb} MB from the next start" if mb
+                           else "Texture memory isn't limited any more")
+            return False
+
+        def later(*_a) -> None:
+            value.set_label(f"{int(scale.get_value())} MB")
+            if state["timer"]:
+                GLib.source_remove(state["timer"])
+            state["timer"] = GLib.timeout_add(700, save)
+        scale.connect("value-changed", lambda s: s.set_value(round(s.get_value() / 250) * 250) or later())
+        row.connect("notify::enable-expansion", later)
+        value.set_label(f"{int(scale.get_value())} MB")
 
     def toggle_vram(self, e: steam.LibraryEntry, on: bool) -> None:
         try:

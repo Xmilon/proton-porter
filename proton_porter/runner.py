@@ -539,6 +539,35 @@ def with_vram_saving(options: str, on: bool) -> str:
     return "" if rest == ["%command%"] else " ".join(q(w) for w in rest)
 
 
+CAP_ARG = re.compile(r"^-ini:Engine:.*r\.Streaming\.PoolSize=(\d+)")
+
+
+def texture_cap(options: str) -> int | None:
+    """The Unreal texture memory limit (MB) set in the launch options, or None."""
+    for w in shlex.split(options or ""):
+        m = CAP_ARG.match(w)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def with_texture_cap(options: str, mb: int | None) -> str:
+    """Launch options with Unreal's texture streaming pool limited to mb (None removes it). A command-line
+    -ini: override, because games delete a user Engine.ini that only holds it."""
+    words = [w for w in shlex.split(options or "") if not CAP_ARG.match(w)]
+    if mb:
+        words.append(f"-ini:Engine:[SystemSettings]:r.Streaming.PoolSize={mb},"
+                     "[SystemSettings]:r.Streaming.LimitPoolSizeToVRAM=1")
+    before = words.index("%command%") if "%command%" in words else 0
+
+    def q(i: int, w: str) -> str:  # quote only the value of VAR=value, or the shell stops seeing an assignment
+        k, eq, v = w.partition("=")
+        if i < before and eq and k.replace("_", "").isalnum():
+            return f"{k}={shlex.quote(v)}" if shlex.quote(v) == v else f'{k}="{v}"'
+        return w if w == "%command%" else shlex.quote(w)
+    return "" if words == ["%command%"] else " ".join(q(i, w) for i, w in enumerate(words))
+
+
 def steam_logging(options: str) -> bool:
     return "PROTON_LOG=1" in (options or "").split()
 

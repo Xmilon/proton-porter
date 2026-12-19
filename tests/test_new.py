@@ -821,6 +821,17 @@ class Helpers(core.SandboxBase):
             runner._hold_wallpaper(False)
             self.assertEqual(len(calls), 3)  # setting off: never touched
 
+    def test_texture_cap_options(self):
+        from proton_porter import analyze, runner
+        on = runner.with_texture_cap("VKD3D_CONFIG=no_upload_hvv %command%", 2500)
+        self.assertEqual(runner.texture_cap(on), 2500)
+        self.assertEqual(runner.texture_cap(runner.with_texture_cap(on, 3000)), 3000)  # replaced, not added
+        self.assertEqual(runner.with_texture_cap(on, 3000).count("PoolSize="), 1)
+        self.assertEqual(runner.with_texture_cap(on, None), "VKD3D_CONFIG=no_upload_hvv %command%")
+        self.assertIsNone(runner.texture_cap("-dx11"))
+        self.assertEqual(analyze.suggested_texture_cap(8192), 2500)
+        self.assertEqual(analyze.suggested_texture_cap(4096), 1250)
+
     def test_vram_saving_options(self):
         from proton_porter import runner
         on = runner.with_vram_saving('A=1 %command% -x', True)

@@ -523,6 +523,16 @@ def unreal_dx12(exe: Path) -> bool:
     return _unreal_has(exe, "D3D12RHI")
 
 
+def is_unreal(exe: Path) -> bool:
+    return _unreal_has(exe, "RHI")
+
+
+def suggested_texture_cap(vram_mb: int | None) -> int:
+    """Texture memory limit (MB) for this card: about 30% of it, which left room on an 8 GB card for the rest of
+    a heavy Unreal 5 game and the desktop (High On Life 2). shortcut: one rule for all games; tune per game if needed."""
+    return max(1000, round((vram_mb or 8192) * 0.3 / 250) * 250)
+
+
 def gpu_vram_mb() -> int | None:
     """Video memory of the biggest graphics card (NVIDIA through nvidia-smi, AMD through sysfs); None if unknown."""
     sizes = []
