@@ -499,12 +499,14 @@ def unreal_dx11(exe: Path) -> bool:
     """An Unreal Engine game (<Game>/Binaries/Win64/*-Shipping.exe) with the D3D11 renderer built in, so it
     accepts -dx11: DXVK then builds shaders as the game loads them, with much less stutter than DX12."""
     exe = Path(exe)
+    if not exe.name.lower().endswith("-shipping.exe"):  # UE5 games start from a launcher stub in the game's root
+        exe = next(iter(exe.parent.glob("*/Binaries/Win64/*-Shipping.exe")), exe)
     if not (exe.name.lower().endswith("-shipping.exe") and exe.parent.name.lower() == "win64"
             and exe.parent.parent.name.lower() == "binaries"):
         return False
     try:
         import mmap
         with open(exe, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            return data.find(b"D3D11RHI") >= 0
+            return data.find(b"D3D11RHI") >= 0 or data.find("D3D11RHI".encode("utf-16-le")) >= 0  # UE5 keeps it wide
     except (OSError, ValueError):
         return False
