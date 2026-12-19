@@ -518,7 +518,8 @@ def status(entry: steam.LibraryEntry) -> str:
     runs = [p for p in (state_dir() / "logs").glob(f"{entry.appid}-*")
             if (p / "result").is_file() or (p / "diagnosis.txt").is_file()]
     if not runs:
-        return "untested"
+        from .repack import needs_fix
+        return "fix" if needs_fix(entry.exe.parent) else "untested"
     newest = max(runs, key=lambda p: p.stat().st_mtime)
     try:
         key = (newest / "result").read_text().strip()

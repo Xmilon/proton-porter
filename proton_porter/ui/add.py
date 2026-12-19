@@ -101,7 +101,8 @@ class AddTab:
                 from ..analyze import best_exe
                 exe = best_exe(res)
                 if exe:
-                    self.toast(f"Installed {rp.name}")
+                    why = repack.needs_fix(res)
+                    self.toast(f"Installed {rp.name}, but it needs a fix: {why.splitlines()[0]}" if why else f"Installed {rp.name}")
                     self.load(exe)
                 else:
                     self.error("No game found", f"The installer put files in {res}, but no game .exe was found.")

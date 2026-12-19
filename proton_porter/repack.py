@@ -132,12 +132,28 @@ def verify(r: Repack, progress: Progress = lambda *_: None) -> list[str]:
 
 
 PREFIX_MARKER = ".proton-porter-prefix"  # in the installed game's folder: "<runner> <prefix path>"
+NEEDS_FIX_MARKER = ".proton-porter-needs-fix"  # in the installed game's folder: why the install may be incomplete
+
+
+def needs_fix(game_root: Path) -> str:
+    """Why the install may be incomplete ("" = no reason known). The exe may sit a few folders below the marker."""
+    root = Path(game_root)
+    for d in [root, *root.parents][:4]:
+        try:
+            return (d / NEEDS_FIX_MARKER).read_text().strip()
+        except OSError:
+            continue
+    return ""
+
+
+def _prefix_slot(name: str) -> Path:
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower() or "game"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "proton-porter/installer-prefixes" / slug
 
 
 def installer_prefix(name: str) -> Path:
     """A fresh prefix for one install. For Proton it's the compat folder (holding pfx/)."""
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower() or "game"
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "proton-porter/installer-prefixes" / slug
+    base = _prefix_slot(name)
     base.mkdir(parents=True, exist_ok=True)
     return base
 
@@ -152,19 +168,26 @@ def adopt_prefix(game_root: Path, target: Path, wine: bool) -> bool:
     """
     root = Path(game_root)
     # The game's .exe may sit a few folders below the folder the installer filled.
-    marker = next((d / PREFIX_MARKER for d in [root, *root.parents][:4] if (d / PREFIX_MARKER).is_file()), None)
-    if marker is None:
-        return False
+    folders = [root, *root.parents][:4]
+    marker = next((d / PREFIX_MARKER for d in folders if (d / PREFIX_MARKER).is_file()), None)
     try:
-        runner, _, path = marker.read_text().strip().partition(" ")
+        if marker:
+            runner, _, path = marker.read_text().strip().partition(" ")
+            source = Path(path)
+        else:
+            # No marker (the installer was closed early, or the game was installed by hand): the prefix an
+            # install of a folder with this name would have used is still there.
+            source = next((s for s in (_prefix_slot(d.name) for d in folders) if (s / "config_info").is_file()
+                           or (s / "drive_c").is_dir()), None)
+            runner = "proton" if source and (source / "pfx").is_dir() else "wine"
     except OSError:
         return False
-    source = Path(path)
-    if (runner == "wine") != wine or not source.is_dir() or target.exists():
+    if source is None or (runner == "wine") != wine or not source.is_dir() or target.exists():
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(source), str(target))
-    marker.unlink()
+    if marker:
+        marker.unlink()
     return True
 
 
@@ -188,11 +211,16 @@ def install_command(r: Repack, dest: Path, proton: steam.Proton, prefix: Path) -
 
 def install(r: Repack, games_dir: Path, proton: steam.Proton, progress: Progress = lambda *_: None,
             check: bool = True) -> Path:
-    """Check the MD5 list, run the installer (the user clicks through it), return the game folder."""
+    """Check the MD5 list, run the installer (the user clicks through it), return the game folder.
+
+    Problems found and an installer closed early don't stop the install: whatever got installed is kept and
+    NEEDS_FIX_MARKER says why it may be incomplete (the library shows "Needs a fix").
+    """
+    warnings = []
     if check:
         problems = verify(r, progress)
         if problems:
-            raise RuntimeError("The installer files don't match their MD5 list: " + "; ".join(problems[:5]))
+            warnings.append("The installer files don't match their MD5 list: " + "; ".join(problems[:5]))
     from . import runners
     dest = Path(games_dir) / r.name
     dest.mkdir(parents=True, exist_ok=True)
@@ -200,10 +228,14 @@ def install(r: Repack, games_dir: Path, proton: steam.Proton, progress: Progress
     prefix = installer_prefix(r.name)
     cmd, env = install_command(r, dest, proton, prefix)
     progress(f"Running the installer: click through it. The folder is already set to {dest}", None)
-    subprocess.run(cmd, env=env, cwd=r.folder, stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    done = subprocess.run(cmd, env=env, cwd=r.folder, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     if not any(dest.rglob("*.exe")):
         raise RuntimeError(f"The installer finished but nothing was installed in {dest}. "
                            "If you changed the folder in the installer, add the game from there.")
+    if done.returncode:
+        warnings.append(f"The installer was closed or failed (exit code {done.returncode}), so files may be missing.")
     (dest / PREFIX_MARKER).write_text(f"{'wine' if wine else 'proton'} {prefix}\n")
+    if warnings:
+        (dest / NEEDS_FIX_MARKER).write_text("\n".join(warnings) + "\n")
     return dest

@@ -365,6 +365,8 @@ def _extra(a) -> int:
             folder = repack.install(r, a.to or Path(s.games_dir).expanduser(), tool, _progress,
                                     s.repack_check_md5 and not a.no_check)
             print(f"Installed in {folder}")
+            if why := repack.needs_fix(folder):
+                print(f"Warning, needs a fix: {why}", file=sys.stderr)
             if a.add:
                 from .analyze import best_exe
                 exe = best_exe(folder)

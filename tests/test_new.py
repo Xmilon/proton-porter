@@ -746,6 +746,18 @@ class OtherRunners(core.SandboxBase):
         self.assertTrue(repack.adopt_prefix(root / "bin/x64", self.tmp / "compat/3", wine=False))  # exe below it
         self.assertFalse(prefix.exists())
 
+    def test_closed_installer_prefix_found_without_marker_and_flagged(self):
+        from proton_porter import repack
+        prefix = repack.installer_prefix("Y")
+        (prefix / "pfx").mkdir(parents=True)
+        root = self.tmp / "Games/Y"
+        (root / "bin").mkdir(parents=True)
+        self.assertEqual(repack.needs_fix(root / "bin"), "")
+        (root / repack.NEEDS_FIX_MARKER).write_text("closed\n")
+        self.assertEqual(repack.needs_fix(root / "bin"), "closed")
+        self.assertTrue(repack.adopt_prefix(root / "bin", self.tmp / "compat/9", wine=False))
+        self.assertFalse(prefix.exists())
+
 
 class Helpers(core.SandboxBase):
     def test_launcher_entry(self):
