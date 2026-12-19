@@ -178,7 +178,7 @@ def adopt_prefix(game_root: Path, target: Path, wine: bool) -> bool:
             # No marker (the installer was closed early, or the game was installed by hand): the prefix an
             # install of a folder with this name would have used is still there.
             source = next((s for s in (_prefix_slot(d.name) for d in folders) if (s / "config_info").is_file()
-                           or (s / "drive_c").is_dir()), None)
+                           or (s / "pfx").is_dir() or (s / "drive_c").is_dir()), None)
             runner = "proton" if source and (source / "pfx").is_dir() else "wine"
     except OSError:
         return False
@@ -209,6 +209,21 @@ def install_command(r: Repack, dest: Path, proton: steam.Proton, prefix: Path) -
     return [str(proton.path / "proton"), "waitforexitandrun", str(r.setup), f"/DIR={windows_path(dest)}"], env
 
 
+def _installed_folder(prefix: Path) -> Path | None:
+    """Folder Inno Setup recorded in the install prefix's registry, if it exists."""
+    for reg in (prefix / "pfx" / "system.reg", prefix / "system.reg"):
+        try:
+            m = re.search(r'"Inno Setup: App Path"="([^"\n]+)"', reg.read_text(errors="replace"))
+        except OSError:
+            continue
+        if m:
+            p = m.group(1).replace("\\\\", "/")
+            if p[1:2] == ":":
+                p = p[2:]
+            return Path(p) if Path(p).is_dir() else None
+    return None
+
+
 def install(r: Repack, games_dir: Path, proton: steam.Proton, progress: Progress = lambda *_: None,
             check: bool = True) -> Path:
     """Check the MD5 list, run the installer (the user clicks through it), return the game folder.
@@ -230,6 +245,8 @@ def install(r: Repack, games_dir: Path, proton: steam.Proton, progress: Progress
     progress(f"Running the installer: click through it. The folder is already set to {dest}", None)
     done = subprocess.run(cmd, env=env, cwd=r.folder, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if not any(dest.rglob("*.exe")):
+        dest = _installed_folder(prefix) or dest  # the installer ignored /DIR and used its own folder
     if not any(dest.rglob("*.exe")):
         raise RuntimeError(f"The installer finished but nothing was installed in {dest}. "
                            "If you changed the folder in the installer, add the game from there.")

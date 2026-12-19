@@ -321,6 +321,16 @@ class LibraryTab:
             slog.connect("notify::active", lambda r, _p: r.get_active() != logging_on
                          and self.toggle_steam_log(e, r.get_active()))
             settings.add_row(slog)
+        vram_on = runner.vram_saving(e.launch_options)
+        tip_row = Adw.ActionRow(title="Recommended for this game", visible=False, title_lines=0, subtitle_lines=0)
+        tip_row.add_prefix(Gtk.Image(icon_name="starred-symbolic"))
+        settings.add_row(tip_row)  # first in the list; the scan below fills it in
+        tip_slot = Gtk.Box()
+        vram_row = Adw.SwitchRow(title="Save video memory", visible=False, active=vram_on, subtitle=(
+            "Keeps game data out of video memory when it runs short. Helps with freezes on 8 GB cards; "
+            "turn off if the game runs slower"))
+        vram_row.connect("notify::active", lambda r, _p: r.get_active() != vram_on
+                         and self.toggle_vram(e, r.get_active()))
         dx11_on = "-dx11" in e.launch_options.split()
 
         def dx11_row(supported) -> None:  # the exe is scanned in the background
@@ -330,8 +340,27 @@ class LibraryTab:
                 row.connect("notify::active", lambda r, _p: r.get_active() != dx11_on
                             and self.toggle_dx11(e, r.get_active()))
                 settings.add_row(row)
+
+        def tips_scan():  # reads the exe, so it runs in the background
+            return analyze.vram_tip(e.exe, analyze.gpu_vram_mb()), analyze.unreal_dx12(e.exe)
+
+        def tips_ready(res) -> None:
+            if isinstance(res, Exception) or self.current_game != e.appid:
+                return
+            tip, dx12 = res
+            vram_row.set_visible(dx12 or vram_on)
+            if tip is None:
+                return
+            title, text = tip
+            tip_row.set_title(esc(title))
+            tip_row.set_subtitle(esc(text + (" It's on for this game." if vram_on else "")))
+            tip_row.set_visible(True)
+            if not vram_on and not library.tips_dismissed(e.appid):
+                tip_slot.append(self.tip_card(e, title, text))
         if not runners.is_pseudo(e.tool):
             run_job(lambda: analyze.unreal_dx11(e.exe), dx11_row)
+            run_job(tips_scan, tips_ready)
+            settings.add_row(vram_row)
         if e.launch_options:
             settings.add_row(Adw.ActionRow(title="Launch options", subtitle=esc(e.launch_options),
                                            subtitle_selectable=True))
@@ -340,6 +369,7 @@ class LibraryTab:
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.append(hero)
+        box.append(Adw.Clamp(maximum_size=900, margin_start=12, margin_end=12, child=tip_slot))
         box.append(Adw.Clamp(maximum_size=900, margin_bottom=24, margin_start=12, margin_end=12, child=group))
         page = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=box)
         self.replace(self.library_stack, "game", page)
@@ -597,6 +627,42 @@ class LibraryTab:
         library.update(e, launch_options=opts)
         self.toast(f"Steam launches of {e.name} are logged now. Play it, then open “Latest log”."
                    if on else f"Stopped logging {e.name}")
+        self.refresh_library()
+
+    def tip_card(self, e: steam.LibraryEntry, title: str, text: str) -> Gtk.Widget:
+        """A closable recommendation on the game page. Closing it is for good; the text stays in Settings."""
+        card = Gtk.Box(spacing=14, css_classes=["tip-card"])
+        card.append(Gtk.Image(icon_name="starred-symbolic", pixel_size=24, valign=Gtk.Align.START,
+                              css_classes=["tip-icon"]))
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
+        body.append(Gtk.Label(label=title, xalign=0, css_classes=["tip-title"]))
+        body.append(Gtk.Label(label=text, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                              css_classes=["tip-text"]))
+        turn_on = Gtk.Button(label="Turn it on", halign=Gtk.Align.START, margin_top=4,
+                             css_classes=["suggested-action", "pill"])
+        body.append(turn_on)
+        card.append(body)
+        close = Gtk.Button(icon_name="window-close-symbolic", valign=Gtk.Align.START, tooltip_text="Don't show again",
+                           css_classes=["flat", "circular"])
+        close.update_property([Gtk.AccessibleProperty.LABEL], ["Close this tip for good"])
+        card.append(close)
+
+        def dismiss(*_):
+            library.dismiss_tips(e.appid)
+            card.set_visible(False)
+        close.connect("clicked", dismiss)
+        turn_on.connect("clicked", lambda *_: (dismiss(), self.toggle_vram(e, True)))
+        return card
+
+    def toggle_vram(self, e: steam.LibraryEntry, on: bool) -> None:
+        try:
+            opts = runner.with_vram_saving(e.launch_options, on)
+        except RuntimeError as err:
+            self.error("Can't change this setting", str(err))
+            self.refresh_library()
+            return
+        library.update(e, launch_options=opts)
+        self.toast(f"{e.name} saves video memory now" if on else f"{e.name} no longer saves video memory")
         self.refresh_library()
 
     def toggle_dx11(self, e: steam.LibraryEntry, on: bool) -> None:

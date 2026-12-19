@@ -798,6 +798,18 @@ class Helpers(core.SandboxBase):
         self.assertTrue(desktop.remove(e.appid))
         self.assertFalse(desktop.exists(e.appid))
 
+    def test_vram_saving_options(self):
+        from proton_porter import runner
+        on = runner.with_vram_saving('A=1 %command% -x', True)
+        self.assertEqual(on, "VKD3D_CONFIG=no_upload_hvv A=1 %command% -x")
+        self.assertTrue(runner.vram_saving(on))
+        self.assertEqual(runner.with_vram_saving(on, False), "A=1 %command% -x")
+        self.assertEqual(runner.with_vram_saving("VKD3D_CONFIG=a %command%", True), "VKD3D_CONFIG=a,no_upload_hvv %command%")
+        self.assertEqual(runner.with_vram_saving("", True), "VKD3D_CONFIG=no_upload_hvv %command%")
+        self.assertEqual(runner.with_vram_saving("VKD3D_CONFIG=no_upload_hvv %command%", False), "")
+        with self.assertRaises(RuntimeError):
+            runner.with_vram_saving("-windowed", True)
+
     def test_steam_logging_options(self):
         from proton_porter import runner, steam
         on = runner.with_steam_logging('WINEDLLOVERRIDES="a=n;b=n,b" %command%', 7, True)

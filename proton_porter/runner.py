@@ -468,6 +468,40 @@ def steam_log_dir(appid: int) -> Path:
     return state_dir() / "logs" / f"{appid}-steam"
 
 
+VRAM_FLAG = "no_upload_hvv"  # vkd3d-proton: keep upload buffers out of video memory
+
+
+def vram_saving(options: str) -> bool:
+    return any(w.startswith("VKD3D_CONFIG=") and VRAM_FLAG in w[13:].strip("\"'").split(",")
+               for w in shlex.split(options or ""))
+
+
+def with_vram_saving(options: str, on: bool) -> str:
+    """Launch options with VKD3D_CONFIG=no_upload_hvv on or off; other VKD3D_CONFIG flags stay."""
+    words = shlex.split(options or "")
+    if "%command%" not in words:
+        if words:
+            raise RuntimeError("This game passes arguments without %command%, so a variable can't be added.")
+        words = ["%command%"]
+    flags: list[str] = []
+    rest = []
+    for w in words:
+        if w.startswith("VKD3D_CONFIG=") and words.index(w) < words.index("%command%"):
+            flags += [f for f in w[13:].split(",") if f and f != VRAM_FLAG]
+        else:
+            rest.append(w)
+    if on:
+        flags.append(VRAM_FLAG)
+    if flags:
+        rest.insert(0, f"VKD3D_CONFIG={','.join(flags)}")
+    def q(w: str) -> str:  # quote only the value of VAR=value, or the shell stops seeing an assignment
+        k, eq, v = w.partition("=")
+        if eq and k.replace("_", "").isalnum() and w != "%command%":
+            return f"{k}={shlex.quote(v)}" if shlex.quote(v) == v else f'{k}="{v}"'
+        return w if w == "%command%" else shlex.quote(w)
+    return "" if rest == ["%command%"] else " ".join(q(w) for w in rest)
+
+
 def steam_logging(options: str) -> bool:
     return "PROTON_LOG=1" in (options or "").split()
 

@@ -43,6 +43,27 @@ def _load(d: dict) -> LibraryEntry:
     return LibraryEntry(**kw)
 
 
+def _tips_file() -> Path:
+    return path().with_name("dismissed-tips.json")
+
+
+def tips_dismissed(appid: int) -> bool:
+    try:
+        return appid in json.loads(_tips_file().read_text())
+    except (OSError, ValueError):
+        return False
+
+
+def dismiss_tips(appid: int) -> None:
+    """The game page's recommendation card is closed for good (the same text stays in the game's settings)."""
+    try:
+        seen = json.loads(_tips_file().read_text())
+    except (OSError, ValueError):
+        seen = []
+    if appid not in seen:
+        _tips_file().write_text(json.dumps(seen + [appid]))
+
+
 def _read() -> list[LibraryEntry]:
     try:
         return [_load(d) for d in json.loads(path().read_text()).get("games", [])]

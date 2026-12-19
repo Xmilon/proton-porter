@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import os
 import re
 from dataclasses import dataclass, field
@@ -495,9 +496,9 @@ def verdict(a: Analysis) -> tuple[str, str, str]:
     return "works", "Likely works", "Nothing unusual found. Add it and press Play."
 
 
-def unreal_dx11(exe: Path) -> bool:
-    """An Unreal Engine game (<Game>/Binaries/Win64/*-Shipping.exe) with the D3D11 renderer built in, so it
-    accepts -dx11: DXVK then builds shaders as the game loads them, with much less stutter than DX12."""
+def _unreal_has(exe: Path, rhi: str) -> bool:
+    """An Unreal Engine game (<Game>/Binaries/Win64/*-Shipping.exe, found behind the launcher stub in the game's
+    root too) with this renderer built in. Unreal 5 keeps the name as wide text."""
     exe = Path(exe)
     if not exe.name.lower().endswith("-shipping.exe"):  # UE5 games start from a launcher stub in the game's root
         exe = next(iter(exe.parent.glob("*/Binaries/Win64/*-Shipping.exe")), exe)
@@ -507,6 +508,47 @@ def unreal_dx11(exe: Path) -> bool:
     try:
         import mmap
         with open(exe, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            return data.find(b"D3D11RHI") >= 0 or data.find("D3D11RHI".encode("utf-16-le")) >= 0  # UE5 keeps it wide
+            return data.find(rhi.encode()) >= 0 or data.find(rhi.encode("utf-16-le")) >= 0
     except (OSError, ValueError):
         return False
+
+
+def unreal_dx11(exe: Path) -> bool:
+    """The D3D11 renderer is built in, so the game accepts -dx11: DXVK then builds shaders as the game loads
+    them, with much less stutter than DX12. shortcut: some games still crash with it; the switch says so."""
+    return _unreal_has(exe, "D3D11RHI")
+
+
+def unreal_dx12(exe: Path) -> bool:
+    return _unreal_has(exe, "D3D12RHI")
+
+
+def gpu_vram_mb() -> int | None:
+    """Video memory of the biggest graphics card (NVIDIA through nvidia-smi, AMD through sysfs); None if unknown."""
+    sizes = []
+    try:
+        import subprocess
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5).stdout
+        sizes += [int(x) for x in out.split()]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    for p in Path("/sys/class/drm").glob("card?/device/mem_info_vram_total"):
+        try:
+            sizes.append(int(p.read_text()) // 2**20)
+        except (OSError, ValueError):
+            pass
+    return max(sizes) if sizes else None
+
+
+VRAM_TIP_MB = 8192  # cards with this much or less run out of video memory in heavy DirectX 12 games
+
+
+def vram_tip(exe: Path, vram_mb: int | None) -> tuple[str, str] | None:
+    """(title, text) recommending the video memory saver, or None when this game and card don't need it."""
+    if not vram_mb or vram_mb > VRAM_TIP_MB or not unreal_dx12(exe):
+        return None
+    return ("Save video memory",
+            f"This game uses DirectX 12 and your graphics card has {vram_mb / 1024:.0f} GB of video memory. "
+            "When it runs out, the game can stutter or freeze the whole computer, often when you open a menu. "
+            "This keeps some game data in regular memory instead. If the game gets slower, turn it off.")
