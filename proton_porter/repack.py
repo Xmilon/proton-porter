@@ -173,7 +173,7 @@ def adopt_prefix(game_root: Path, target: Path, wine: bool) -> bool:
     try:
         if marker:
             runner, _, path = marker.read_text().strip().partition(" ")
-            source = Path(path)
+            source: Path | None = Path(path)
         else:
             # No marker (the installer was closed early, or the game was installed by hand): the prefix an
             # install of a folder with this name would have used is still there.
