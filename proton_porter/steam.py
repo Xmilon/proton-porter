@@ -15,6 +15,7 @@ import time
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 import vdf
 
@@ -235,6 +236,34 @@ def close_steam(timeout: float = 60) -> None:
 def open_steam() -> None:
     subprocess.Popen(steam_command("-silent"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def uses_steam(folder: Path) -> bool:
+    """The game ships Steam's library, so it may hang or quit when Steam is closed."""
+    return any(f.lower() in ("steam_api.dll", "steam_api64.dll") for _, _, files in os.walk(folder) for f in files)
+
+
+def ensure_steam(cancelled: Callable[[], object] = lambda: False, timeout: float = 60) -> None:
+    """Open Steam if it is installed and closed, and wait until it is logged in: games that ask it earlier can hang.
+    Returns after `timeout` anyway (offline, or the login window is open), so the game still starts."""
+    if _sandboxed() or steam_running():
+        return
+    try:
+        log = steam_root() / "logs/connection_log.txt"
+        seen = log.stat().st_size if log.is_file() else 0
+        open_steam()
+    except OSError:  # Steam isn't installed
+        return
+    end = time.time() + timeout
+    while time.time() < end and not cancelled():
+        try:
+            with open(log, "rb") as fh:
+                fh.seek(seen if log.stat().st_size >= seen else 0)  # smaller: Steam started a new log
+                if b"[Logged On" in fh.read():
+                    return
+        except OSError:
+            pass
+        time.sleep(0.5)
 
 
 # ------------------------------------------------------------------ shortcuts

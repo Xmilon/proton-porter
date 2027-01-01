@@ -821,6 +821,47 @@ class Helpers(core.SandboxBase):
             runner._hold_wallpaper(False)
             self.assertEqual(len(calls), 3)  # setting off: never touched
 
+    def test_steam_opened_for_games_that_use_it(self):
+        from unittest import mock
+        from proton_porter import runner, steam
+        game = self.tmp / "steamgame"
+        (game / "Data/Plugins").mkdir(parents=True)
+        self.assertFalse(steam.uses_steam(game))
+        (game / "Data/Plugins/Steam_api64.dll").write_bytes(b"")
+        self.assertTrue(steam.uses_steam(game))
+
+        log = self.steam / "logs/connection_log.txt"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text("[Logged On, 4, 3] an earlier session\n")
+
+        def login():
+            with open(log, "a") as fh:
+                fh.write("[Logged On, 4, 7] now\n")
+        with mock.patch.object(steam, "_sandboxed", return_value=False), \
+                mock.patch.object(steam, "steam_running", return_value=False) as running, \
+                mock.patch.object(steam, "open_steam") as opened:
+            t0 = time.time()
+            steam.ensure_steam(timeout=0.6)  # an old login doesn't count: waits, then gives up
+            self.assertGreaterEqual(time.time() - t0, 0.6)
+            opened.side_effect = login
+            t0 = time.time()
+            steam.ensure_steam(timeout=30)
+            self.assertLess(time.time() - t0, 5)
+            opened.side_effect = FileNotFoundError  # no `steam` command: the game starts anyway
+            steam.ensure_steam()
+            running.return_value = True
+            opened.reset_mock()
+            steam.ensure_steam()
+            opened.assert_not_called()
+
+        # Stop while Steam opens: the game never starts
+        spec = runner.RunSpec(778, game / "a.exe", game, mock.Mock(internal="P", display="P", path=self.tmp),
+                              prefix=self.tmp / "pfx778")
+        with mock.patch.object(steam, "ensure_steam", lambda cancelled: runner._STOPPED.add("tok")), \
+                mock.patch.object(runner, "_launch") as launch, mock.patch("proton_porter.library.played"):
+            self.assertTrue(runner.play(spec, token="tok").survived)
+            launch.assert_not_called()
+
     def test_texture_cap_options(self):
         from proton_porter import analyze, runner
         on = runner.with_texture_cap("VKD3D_CONFIG=no_upload_hvv %command%", 2500)

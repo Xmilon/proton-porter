@@ -286,6 +286,9 @@ def run_test(spec: RunSpec, workspace: int | None, seconds: float = 60, progress
     cmd, env = build_command(spec, log_dir, token)
     pidfile, rcfile = log_dir / "pid", log_dir / "exit-code"
     cwd = spec.start_dir if spec.start_dir.is_dir() else spec.exe.parent
+    if not runners.is_pseudo(spec.proton) and steam.uses_steam(cwd):
+        # progress raises when the user cancels
+        steam.ensure_steam(lambda: progress("Opening Steam, which this game uses", 0.0))
     progress(f"Starting with {spec.proton.display} {where(workspace)}", None)
     _launch(cmd, env, cwd, workspace, pidfile, rcfile)
     t0 = time.time()
@@ -454,6 +457,12 @@ def _play(spec: RunSpec, poll: float = 1.0, keep_logs: int = 20, token: str = ""
     cmd, env = build_command(spec, log_dir, token)
     pidfile, rcfile = log_dir / "pid", log_dir / "exit-code"
     cwd = spec.start_dir if spec.start_dir.is_dir() else spec.exe.parent
+    if prefix and steam.uses_steam(cwd):
+        steam.ensure_steam(lambda: token in _STOPPED)
+        if token in _STOPPED:  # stopped while Steam was opening
+            _STOPPED.discard(token)
+            shutil.rmtree(log_dir, ignore_errors=True)
+            return RunResult(True, 0, None, None, Diagnosis(), spec.proton.display, prefix)
     _launch(cmd, env, cwd, None, pidfile, rcfile)
     t0 = time.time()
     code: int | None = None
